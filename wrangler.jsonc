@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pookal",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+  {
+    "pattern": "pookalfresh.in",
+    "custom_domain": true
+  },
+  {
+    "pattern": "www.pookalfresh.in",
+    "custom_domain": true
+  },
+  {
+    "pattern": "admin.pookalfresh.in",
+    "custom_domain": true
+  }
+],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pookal-db",
+      "database_id": "531cd352-a9bf-4b97-b294-8e423b703f3d",
+      "migrations_dir": "drizzle",
+      "remote": true
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "pookal-images",
+      "remote": true
+    }
+  ],
+
+ "vars": {
+  "PAYMENTS": "demo",
+  "OWNER_EMAIL": "pookalfresh@gmail.com",
+  "ACCESS_ISSUER": "https://lively-truth-51ea.cloudflareaccess.com",
+  "ACCESS_AUD": "d574d3dab8d1ec7e54878ba3b86edc7f2abdb76e7f1ce25a5ef856d6e0cbbac5"
+}
+}

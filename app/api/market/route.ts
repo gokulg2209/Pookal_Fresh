@@ -1,10 +1,10 @@
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { getStaffIdentity } from "@/lib/identity";
 import { verify } from "@/lib/webhook";
 import { day } from "@/lib/market";
 async function audit(detail: string) {
   return db()
     .prepare("INSERT INTO events(at,actor,detail) VALUES(?,?,?)")
-    .bind(Date.now(), (await getChatGPTUser())?.email || "Guest", detail);
+    .bind(Date.now(), (await getStaffIdentity())?.email || "Guest", detail);
 }
 import { z } from "zod";
 import { db, role, trusted } from "@/lib/access";
@@ -63,6 +63,12 @@ function save(m: Market, revision: number) {
 function receipt(o: Order) {
   const { phone, email, key, link, ...safe } = o;
   return safe;
+}
+function ordersPaused(req: Request) {
+  return (
+    isDemo() &&
+    new URL(req.url).hostname !== "localhost"
+  );
 }
 const getOrder = async (id: string) =>
   JSON.parse(
@@ -137,8 +143,15 @@ export async function GET(req: Request) {
     } catch {
       console.warn("Pending order requires review");
     }
-  const { m, revision } = await read();
-  if (!manage || !desk) m.products = m.products.filter((p) => p.visible);
+const { m, revision } = await read();
+
+if (ordersPaused(req)) {
+  m.settings.open = false;
+}
+
+if (!manage || !desk) {
+  m.products = m.products.filter((p) => p.visible);
+}
   const orders =
     desk && ["Owner", "Manager", "Orders"].includes(who)
       ? (
@@ -198,6 +211,12 @@ export async function POST(req: Request) {
     const input = (await req.json()) as Record<string, unknown>;
     const action = input.action,
       origin = new URL(req.url).origin;
+      if (
+  ordersPaused(req) &&
+  (action === "checkout" || action === "simulate")
+) {
+  return fail("Online ordering is paused.", 403);
+}
     if (action === "track" || action === "simulate" || action === "advance") {
       const o = await getOrder(z.string().uuid().parse(input.id));
       if (!o) return fail("No matching order", 404);

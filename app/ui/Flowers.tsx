@@ -3,19 +3,27 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Plus, ArrowRight } from "lucide-react";
 import { useStore, Pin, Crumb, query, categories } from "./Store";
+import { Reveal } from "./Motion";
 import { Stepper } from "./shared";
 import { type Product, money, productPath, slug } from "@/lib/market";
 export function CategoryList() {
   const { d } = useStore();
   return (
-    <div className="circles">
-      {categories(d).map((p) => (
-        <a href={"/categories/" + slug(p.category)} key={p.id}>
-          <img src={p.image} alt="" />
-          {p.category}
-        </a>
-      ))}
-    </div>
+    <Reveal>
+      <div className="circles">
+        {categories(d).map((p, i) => (
+          <a
+            href={"/categories/" + slug(p.category)}
+            key={p.id}
+            className="reveal-item"
+            style={{ transitionDelay: `${i * 45}ms` }}
+          >
+            <img src={p.image} alt="" />
+            {p.category}
+          </a>
+        ))}
+      </div>
+    </Reveal>
   );
 }
 export function Stock({ p }: { p: Product }) {
@@ -40,13 +48,18 @@ function Price({ p }: { p: Product }) {
 export function Flowers({ list }: { list: Product[] }) {
   const { d, cart, change } = useStore();
   return (
-    <div className="grid">
-      {list.map((p) => {
-        const n = cart[p.id] || 0,
-          url = productPath(p),
-          max = Math.min(p.stock, p.max);
-        return (
-          <article key={p.id} className="card">
+    <Reveal>
+      <div className="grid">
+        {list.map((p, i) => {
+          const n = cart[p.id] || 0,
+            url = productPath(p),
+            max = Math.min(p.stock, p.max);
+          return (
+            <article
+              key={p.id}
+              className="card reveal-item"
+              style={{ transitionDelay: `${(i % 4) * 65}ms` }}
+            >
             <a className="photo" href={url}>
               <img loading="lazy" src={p.image} alt={p.name} />
               <Stock p={p} />
@@ -88,7 +101,8 @@ export function Flowers({ list }: { list: Product[] }) {
           </article>
         );
       })}
-    </div>
+      </div>
+    </Reveal>
   );
 }
 export function Shop() {

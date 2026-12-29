@@ -4,11 +4,13 @@ import {
   useContext,
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useRef,
 } from "react";
 import { usePathname } from "next/navigation";
 import { api, Modal } from "./shared";
+import { useScrolled } from "./Motion";
 import {
   type Cart,
   type Data,
@@ -56,6 +58,10 @@ export function Store({ children }: { children: React.ReactNode }) {
   const path = usePathname(),
     desk = path.startsWith("/admin");
   const [d, data] = useState<Data>(),
+    [showVideo, setShowVideo] = useState(false),
+    [ready, setReady] = useState(false),
+    [exiting, setExiting] = useState(false),
+    [loaderDone, setLoaderDone] = useState(false),
     [cart, set] = useState<Cart>({}),
     [pin, pick] = useState(""),
     [message, say] = useState(""),
@@ -94,6 +100,38 @@ export function Store({ children }: { children: React.ReactNode }) {
       window.removeEventListener("storage", sync);
     };
   }, [desk, reload]);
+  useLayoutEffect(() => {
+    try {
+      const nav = performance.getEntriesByType("navigation")[0] as
+        | PerformanceNavigationTiming
+        | undefined;
+      const navType = nav?.type;
+      const fromSameOrigin =
+        typeof document !== "undefined" &&
+        document.referrer.startsWith(window.location.origin);
+
+      // Skip the intro video only when navigating internally between pages or using back/forward
+      if (navType === "back_forward" || (navType !== "reload" && fromSameOrigin)) {
+        setLoaderDone(true);
+        return;
+      }
+    } catch {
+      // Ignore navigation timing errors and fall back to showing the intro loader
+    }
+    setShowVideo(true);
+    const t = setTimeout(() => setReady(true), 2000);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (showVideo && d && ready && !exiting) {
+      const start = requestAnimationFrame(() => setExiting(true));
+      const done = setTimeout(() => setLoaderDone(true), 620);
+      return () => {
+        cancelAnimationFrame(start);
+        clearTimeout(done);
+      };
+    }
+  }, [showVideo, d, ready, exiting]);
   useEffect(() => {
     if (message) {
       const t = setTimeout(() => say(""), 2600);
@@ -108,53 +146,73 @@ export function Store({ children }: { children: React.ReactNode }) {
     put("bag", next);
     if (id && n && !cart[id]) say("Added to cart");
   }
-  if (!d)
-    return (
-      <main className="wrap loading">
-        <Logo />
-        {failed ? (
-          <button onClick={reload}>Could not load the market. Retry</button>
-        ) : (
-          <div className="skeleton" aria-label="Opening market" />
-        )}
-      </main>
-    );
-  return (
-    <Context.Provider
-      value={{
-        d,
-        cart,
-        change,
-        pin,
-        setPin: (p) => {
-          pick(p);
-          put("pin", p);
-        },
-        reload,
-        notify: say,
-      }}
+  const loader = !loaderDone && (
+    <div
+      className={`loading ${exiting ? "is-exiting" : ""}`}
+      aria-hidden={exiting}
     >
-      {failed && (
-        <button className="warn" onClick={reload}>
-          Market refresh failed. Retry
-        </button>
-      )}
-      {desk ? (
-        children
-      ) : (
-        <>
-          <Navigation />
-          <main className="wrap content">{children}</main>
-          <Footer />
-        </>
-      )}
-      {message && (
-        <div role="status" className="toast">
-          {message}
-          {message === "Added to cart" && <a href="/cart">View cart →</a>}
+      {!d && failed ? (
+        <div className="loading-error">
+          <Logo />
+          <button className="primary" onClick={reload}>
+            Could not load the market. Retry
+          </button>
         </div>
+      ) : showVideo ? (
+        <div className="video-loader" aria-label="Opening market">
+          <video
+            src="/loaderp.mp4"
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+  return (
+    <>
+      {loader}
+      {d && (
+        <Context.Provider
+          value={{
+            d,
+            cart,
+            change,
+            pin,
+            setPin: (p) => {
+              pick(p);
+              put("pin", p);
+            },
+            reload,
+            notify: say,
+          }}
+        >
+          {failed && (
+            <button className="warn" onClick={reload}>
+              Market refresh failed. Retry
+            </button>
+          )}
+          {desk ? (
+            children
+          ) : (
+            <>
+              <Navigation />
+              <main className="wrap content">{children}</main>
+              <Footer />
+            </>
+          )}
+          {message && (
+            <div role="status" className="toast">
+              {message}
+              {message === "Added to cart" && <a href="/cart">View cart →</a>}
+            </div>
+          )}
+        </Context.Provider>
       )}
-    </Context.Provider>
+    </>
   );
 }
 export function Logo() {
@@ -211,6 +269,7 @@ const mobile = [Home, Flower2, LayoutGrid, ShoppingBag, Package];
 function Navigation() {
   const { pin, d, cart } = useStore(),
     path = usePathname(),
+    scrolled = useScrolled(16),
     [panel, open] = useState(""),
     [q, set] = useState("");
   const count = Object.keys(cart).length;
@@ -220,14 +279,16 @@ function Navigation() {
     <>
       <div className="announce">
         <Truck size={16} />
-        {d.settings.announcement ||
-          "Fresh every morning · Local delivery within " +
-            d.settings.radius +
-            " km"}
+        <span>
+          {d.settings.announcement ||
+            "Fresh every morning · Local delivery within " +
+              d.settings.radius +
+              " km"}
+        </span>
         {d.demo && <small>Demo</small>}
       </div>
-      <header>
-        <div className="wrap nav">
+      <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
+        <div className="wrap nav nav-pill">
           <button
             className="mobile"
             aria-label="Menu"
@@ -313,7 +374,7 @@ function Navigation() {
               {[
                 ...links,
                 ["Track order", "/track-order"],
-                ["Staff dashboard", "/admin/dashboard"],
+                ["Staff dashboard", "https://admin.pookalfresh.in/admin/dashboard"],
               ].map(([n, u]) => (
                 <a href={u} key={u}>
                   {n}
@@ -382,7 +443,7 @@ function Footer() {
               {n}
             </a>
           ))}
-          <a href="/admin/dashboard">Staff dashboard</a>
+          <a href="https://admin.pookalfresh.in/admin/dashboard">Staff dashboard</a>
         </div>
         <div>
           <b>Flowers</b>

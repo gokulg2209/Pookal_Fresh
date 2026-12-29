@@ -214,7 +214,7 @@ export function Admin({ page }: { page: string }) {
             <p>Sign in with the account authorised by your shop owner.</p>
             <a
               className="primary"
-              href="/signin-with-chatgpt?return_to=/admin/dashboard"
+              href="https://admin.pookalfresh.in/admin/dashboard"
             >
               Staff sign in
             </a>
@@ -235,7 +235,7 @@ export function Admin({ page }: { page: string }) {
             {links[k]}
           </a>
         ))}
-        <a href="/signout-with-chatgpt?return_to=/">Sign out</a>
+        <a href="/cdn-cgi/access/logout">Sign out</a>
       </aside>
       <main>
         <div className="row">

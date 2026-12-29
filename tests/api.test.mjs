@@ -46,19 +46,22 @@ registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "cloudflare:workers")
       return next(
-        "data:text/javascript,export const env={DB:globalThis.testDB}",
+        "data:text/javascript,export const env={DB:globalThis.testDB,OWNER_EMAIL:'aharsha7na@gmail.com'}",
         context,
       );
-    if (specifier === "@/app/chatgpt-auth")
+
+    if (specifier === "@/lib/identity")
       return next(
-        "data:text/javascript,export const getChatGPTUser=()=>globalThis.actor",
+        "data:text/javascript,export const getStaffIdentity=()=>globalThis.actor",
         context,
       );
+
     if (specifier.startsWith("@/"))
       return next(
         new URL("../" + specifier.slice(2) + ".ts", import.meta.url).href,
         context,
       );
+
     return next(specifier, context);
   },
 });
@@ -85,7 +88,7 @@ const body = {
   revision: 0,
 };
 test("role checks, stale writes, retries, payment and dispatch", async () => {
-  globalThis.actor = { email: "owner@example.test" };
+  globalThis.actor = { email: "aharsha7na@gmail.com" };
   assert.equal((await read()).role, "Owner");
   assert.equal(
     (
@@ -138,7 +141,7 @@ test("role checks, stale writes, retries, payment and dispatch", async () => {
     ).status,
     200,
   );
-  globalThis.actor = { email: "owner@example.test" };
+  globalThis.actor = { email: "aharsha7na@gmail.com" };
   for (const status of ["Paid", "Accepted", "Packed", "Dispatched"])
     assert.equal(
       (await send({ action: "advance", status, id: body.id })).status,
@@ -149,7 +152,7 @@ test("role checks, stale writes, retries, payment and dispatch", async () => {
   assert.equal(order.lines[0].price, 120);
 });
 test("an abandoned hold is released exactly once", async () => {
-  globalThis.actor = { email: "owner@example.test" };
+  globalThis.actor = { email: "aharsha7na@gmail.com" };
   const id = crypto.randomUUID(),
     d = await read();
   assert.equal(
@@ -219,7 +222,7 @@ test("Zoho adapter checks the captured amount and never simulates a live order",
   }
 });
 test("Manager grants, role boundaries and atomic inventory changes", async () => {
-  globalThis.actor = { email: "owner@example.test" };
+  globalThis.actor = { email: "aharsha7na@gmail.com" };
   assert.equal(
     (
       await send({
@@ -269,7 +272,7 @@ test("Manager grants, role boundaries and atomic inventory changes", async () =>
   );
 });
 test("Guest receipt key, COD and configured pricing", async () => {
-  globalThis.actor = { email: "owner@example.test" };
+  globalThis.actor = { email: "aharsha7na@gmail.com" };
   const d = await read();
   const config = {
     ...d.settings,
