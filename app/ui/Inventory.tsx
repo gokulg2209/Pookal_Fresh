@@ -596,6 +596,32 @@ export function Settings({ page }: { page: string }) {
 
 function BusinessInformationSettings() {
   const { d, reload, notify } = useStore();
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const viewport = window.visualViewport;
+    function positionField() {
+      const field = document.activeElement;
+      const toolbar = form?.querySelector(".business-settings-actions");
+      if (!toolbar || !form) return;
+      const inset = viewport ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
+      form.style.setProperty("--keyboard", inset + "px");
+      if (!(field instanceof HTMLElement) || !form.contains(field) || toolbar.contains(field)) return;
+      const rect = field.getBoundingClientRect();
+      const top = (viewport?.offsetTop || 0) + 76;
+      const bottom = toolbar.getBoundingClientRect().top - 12;
+      if (rect.top < top || rect.bottom > bottom)
+        window.scrollBy({top: rect.top - top - Math.max(0, (bottom - top - rect.height) / 2), behavior: "instant"});
+    }
+    const adjust = () => requestAnimationFrame(positionField);
+    form.addEventListener("focusin", adjust);
+    viewport?.addEventListener("resize", adjust);
+    return () => {
+      form.removeEventListener("focusin", adjust);
+      viewport?.removeEventListener("resize", adjust);
+    };
+  }, [d.role]);
   const [draft, setDraft] = useState<BusinessInformation>(d.settings.businessInfo);
   const [additional, setAdditional] = useState(d.settings.businessInfo.additionalPhones.map(formatTelephone).join("\n"));
   const [baseRevision, setBaseRevision] = useState(d.revision);
@@ -674,7 +700,7 @@ function BusinessInformationSettings() {
     return <section className="box business-settings"><h3>Business information</h3><p>Only an Owner can edit public business contact details.</p></section>;
 
   return (
-    <form className="box business-settings" onSubmit={save}>
+    <form ref={formRef} className="box business-settings" onSubmit={save}>
       <div className="row"><h3>Business information</h3><span className="business-settings-zone">Display hours use IST and do not control ordering.</span></div>
       <p>These confirmed details appear on the customer contact page and footer. Leave email and working days blank until confirmed.</p>
       {stale && <section className="business-settings-conflict" role="alert">

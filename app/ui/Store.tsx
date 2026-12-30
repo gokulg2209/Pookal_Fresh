@@ -68,8 +68,7 @@ function LoadingVisual({ animate }: { animate: boolean }) {
   const [playing, setPlaying] = useState(false);
   const video = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
-    setPlaying(false);
-    if (!animate) return;
+    if (!animate) { setPlaying(false); return; }
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (motion.matches) return;
     try {
@@ -105,7 +104,7 @@ function LoadingVisual({ animate }: { animate: boolean }) {
       onEnded={() => setPlaying(false)}
       onError={() => setPlaying(false)}
     >
-      <source src="/loaderp.mp4" type="video/mp4" />
+      <source src="/loaderp.mp4" type="video/mp4" onError={() => setPlaying(false)} />
     </video>
   ) : (
     <img className="store-loader-static" src="/pookal-mark.webp" alt="" />

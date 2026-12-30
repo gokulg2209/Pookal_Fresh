@@ -96,8 +96,8 @@ function AboutPage() {
         <img src="/hero.webp" alt="Flower varieties in the Pookal catalogue" width="640" height="440" />
       </div>
       <div className="about-sections">
-        <article><span className="about-icon"><Flower2 size={20} /></span><h2>About Pookal</h2><p>We serve wholesale flower buyers from Koyambedu Flower Market. Prices and availability are updated by the business, so the catalogue reflects the details currently provided by the shop.</p></article>
-        <article><span className="about-icon"><PackageCheck size={20} /></span><h2>What we offer</h2><p>Explore flowers and related catalogue products, with product names in English and Tamil where supplied. Products are offered by whole kilograms, subject to current stock and purchase limits.</p></article>
+        <article><span className="about-icon"><Flower2 size={20} /></span><h2>About Pookal</h2><p>We sell wholesale flowers at Koyambedu Flower Market. Prices and stock can change each day. Call us to check what’s available.</p></article>
+        <article><span className="about-icon"><PackageCheck size={20} /></span><h2>What we offer</h2><p>Browse flowers, leaves and decorations by category. Many flowers are listed in both English and Tamil. Order in whole kilograms within the limits shown for each item.</p></article>
         <article><span className="about-icon"><Scale size={20} /></span><h2>How ordering works</h2><p>Choose products and kilogram quantities, enter your delivery details, and review the current price, availability and delivery charge before submitting. Delivery is available only to supported locations.</p></article>
         <article><span className="about-icon"><Languages size={20} /></span><h2>Visit our shop</h2><p>{info.address}</p><div className="about-actions"><a className="secondary" href="/contact">Contact us</a><a className="text-action" href={info.mapsUrl} target="_blank" rel="noreferrer">Get directions <ArrowUpRight size={15} /></a></div></article>
       </div>

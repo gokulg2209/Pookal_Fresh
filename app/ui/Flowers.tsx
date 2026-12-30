@@ -41,15 +41,15 @@ function Price({ p }: { p: Product }) { return <strong>{money(p.price)} <small>/
 export function Flowers({ list }: { list: Product[] }) {
   const { d, cart, change } = useStore();
   const otherKg = (id: string) => Object.entries(cart).reduce((sum, [key, kg]) => sum + (key === id ? 0 : kg), 0);
-  return <Reveal><div className="grid">{list.map((p, i) => {
+  return <div className="grid">{list.map((p) => {
     const n = cart[p.id] || 0, max = availablePurchaseMaximum(p, otherKg(p.id), d.settings.limit), status = productAvailability(p), url = productPath(p);
-    return <article key={p.id} className="card reveal-item" style={{ transitionDelay: `${(i % 4) * 40}ms` }}>
+    return <article key={p.id} className="card">
       <a className="photo" href={url}><ProductImage loading="lazy" src={p.image} alt={p.name + (p.tamilName ? ` (${p.tamilName})` : "")} /><Stock p={p} /></a>
       <div className="info"><a className="flower" href={url}><span>{p.name}</span>{p.tamilName && <span className="flower-tamil" lang="ta">({p.tamilName})</span>}</a><small className="purchase-limits">Minimum {p.min} kg</small><Price p={p} />
         {status === "preorder" ? <><small className="preorder-badge">Pre-order</small><Enquiry product={p} compact /></> : n > 0 ? <><Stepper n={n} min={p.min} max={max} set={(value) => change(p.id, value)} label={p.name} />{n >= max && <small className="quantity-limit" role="status">{max === p.stock ? `Only ${p.stock} kg available` : max === p.max ? `Maximum ${p.max} kg per order` : `Maximum ${d.settings.limit} kg per order`}</small>}</> : <button className="add quick-add" disabled={!d.settings.open || max < p.min || status === "unavailable"} onClick={() => change(p.id, p.min)}>{!d.settings.open ? "Orders paused" : status === "unavailable" || max < p.min ? "Unavailable" : "ADD"}</button>}
       </div>
     </article>;
-  })}</div></Reveal>;
+  })}</div>;
 }
 
 export function Shop() {

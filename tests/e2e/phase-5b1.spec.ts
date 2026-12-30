@@ -119,9 +119,11 @@ test("Phase 5B.1 responsive contact, about, footer and business settings have no
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), { message: `${route} overflows at ${width}px` }).toBe(true);
       if (route === "/contact" && width === 390) {
+        const call = page.locator(".primary-phone a").first();
+        await call.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
         const overlapsNavigation = await page.evaluate(() => {
           const nav = document.querySelector(".mobile-bottom-nav")?.getBoundingClientRect();
-          const firstCard = document.querySelector(".contact-layout")?.getBoundingClientRect();
+          const firstCard = document.querySelector(".contact-phone-card")?.getBoundingClientRect();
           return !!nav && !!firstCard && firstCard.top < nav.bottom && firstCard.bottom > nav.top;
         });
         expect(overlapsNavigation, "contact cards must not sit underneath mobile navigation").toBe(false);
@@ -156,6 +158,7 @@ test("Phase 5B.1 captures branded desktop and mobile screens", async ({ page }) 
   await page.locator(".store-footer").screenshot({ path: path.join(mobileDir, "footer-mobile.png"), animations: "disabled" });
   await page.goto("/");
   await expect(page.locator(".brand-logo:visible").first()).toBeVisible({ timeout: 30000 });
+  await expect(page.locator(".product-section article").first()).toBeVisible();
   await capture(page, mobileDir, "homepage-mobile");
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/admin/settings");

@@ -54,4 +54,30 @@ Screenshots are generated under:
 
 Desktop files: `homepage.png`, `loading-animation.png`, `customer-header.png`, `contact-us.png`, `about-us.png`, `footer.png`, and `admin-business-settings.png`. Mobile files: `homepage-mobile.png`, `contact-us-mobile.png`, and `footer-mobile.png`.
 
-The browser suite uses disposable local D1/R2 fixtures at loopback and does not target the regular local database or production. Production D1/R2, scheduled triggers, deployment, and payment integration were not accessed or changed. No migration is required. Preserve the phase boundary; Phase 5B.2 is not included.
+The browser suite uses disposable local D1/R2 fixtures at loopback. Production D1/R2, scheduled triggers, deployment, and payment integration were not accessed or changed. No migration is required.
+
+## Phase 5B.2 — Targeted storefront and settings corrections
+
+### Homepage diagnosis
+
+The original desktop capture had two blank grids. The mobile capture had a blank Popular flowers grid. At 1366 × 768 Chromium found eight cards in each grid, both inside wrappers with opacity zero. At 390 × 844 the first grid had started fading in while the second was still transparent. Scrolling to Popular flowers brought its opacity to one. Full-page capture alone did not trigger IntersectionObserver for offscreen content.
+
+`Flowers` now renders the grid directly. Photos still load lazily through ProductImage and use the existing placeholder on failure. ProductSection already returns null for empty lists. Fresh and popular selection, visibility, stock and cart rules are unchanged. The new browser checks assert rendered cards before capture, exercise ADD after scrolling and simulate missing images and an empty public catalogue.
+
+### Loading, navigation and contact pages
+
+The original MP4 plays centered against cream with feathered edges and a responsive width. Skeletons are hidden during playback. Catalogue readiness ends loading immediately. The four-second cap applies to the animation, and slower requests can still show the static fallback. Session gating, reduced motion and route exclusions remain in place.
+
+Fixed navigation appeared midway down long screenshots because capture stitched the scrollable document around the viewport. At 390px the original empty-cart footer cleared navigation by 38px. The footer now also reserves space for a floating cart and safe area. Contact information comes first on phones with two compact link columns below. The mobile contact page prioritizes phone numbers over the hero photograph. About and Contact use darker labels and shorter copy.
+
+The admin toolbar previously allowed for bottom tabs only up to 670px although tabs appear through 960px. The breakpoints now match. The form scrolls obscured focused fields into view and uses visual viewport resize events for keyboard clearance. Physical Android and iOS keyboard behavior still needs device checks.
+
+### Verification and assets
+
+The follow-up run passed all three cases, including the existing Phase 5B.1 responsive navigation test and two repeated capture tests. This gives six distinct browser cases with zero failures or skips. Sharp review confirmed the updated loader frames and footer clearance with a cart open. `git diff --check` passed with Windows line-ending warnings only.
+
+The checked-out market module used an alias that standalone Node tests could not resolve. A relative TypeScript import and the no-emit compiler option allow both Node and TypeScript to load the shared business schema. Typecheck passed and all 62 Node tests passed. All five tests in `tests/e2e/phase-5b2.spec.ts` passed on isolated local Chromium fixtures. Coverage includes 360, 390, 768, 1366 and 1920px widths.
+
+The 13 PNGs in `artifacts/screenshots/phase-5b2/` cover desktop (5) and mobile (8). Full-page captures place the mobile bar in document flow for readability. The viewport captures retain the real fixed controls and sticky toolbar.
+
+The source catalogue still needs approved photos for the 69 client entries and category artwork for Fragrant Flowers, Samanthi, Roses, Lotus, Leaves, Decorative Flowers and Decoration Items. Check for existing administrator uploads before supplying missing assets. Fixture placeholders cannot establish live coverage. No images were assigned and no drafts were published. Business email, working days, approved policies, commercial values and payment integration remain launch dependencies. Production configuration and migration state remain unverified.

@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   businessInformationSchema,
   defaultBusinessInformation,
-} from "@/lib/business";
+} from "./business.ts";
 const amount = z.number().int().min(0).max(100000);
 const photo = z
   .string()

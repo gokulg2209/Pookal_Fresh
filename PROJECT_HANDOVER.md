@@ -1,6 +1,6 @@
 # Pookal Project Handover
 
-Updated 2026-12-30 after Phase 5B.1 local branding and business-information work. Production database migration state has not been checked remotely.
+Updated after Phase 5B.2 local UI corrections. Production database migration state has not been checked remotely.
 
 ## Project overview
 
@@ -146,6 +146,8 @@ Cloudflare Access OTP/JWT verification remains the production admin authenticati
 
 ## Latest verification and screenshots
 
+Phase 5B.2 removed the scroll reveal dependency from product grids, centered the branded loader, improved mobile footer and contact readability, and corrected settings toolbar clearance. Typecheck, 62 Node tests and five new focused Chromium tests passed. See [PHASE_5B.md](PHASE_5B.md) for the browser diagnosis, 13 captures under `artifacts/screenshots/phase-5b2/`, image requirements and device checks. No schema or production changes.
+
 Phase 5B.1 local verification: `npm run typecheck` passed; `npm test` passed **62/62**; focused Phase 5B.1 Playwright passed **6/6**; `git diff --check` passed. Ten reviewed screenshots are in `artifacts/screenshots/phase-5b1/desktop/` (7) and `artifacts/screenshots/phase-5b1/mobile/` (3). No migration, deployment, remote trigger, payment integration, production D1, or production R2 operation was performed. See [PHASE_5B.md](PHASE_5B.md).
 
 Phase 4E completed locally on 2026-12-30. Final verification: 58 Node tests passed, 23 Playwright browser tests passed, 13 visual tests passed, typecheck passed, deploy check passed in Wrangler dry-run mode, and `git diff --check` passed. Phase 4E desktop/mobile screenshots (37 files) are under `artifacts/screenshots/phase-4e/desktop/` and `artifacts/screenshots/phase-4e/mobile/`. E2E uses a disposable project copy and local D1/R2 emulators; do not copy its fixtures into regular local or production data. Full details and outstanding release requirements are in [PHASE_4E.md](PHASE_4E.md).
@@ -179,7 +181,6 @@ Named captures include homepage, shop, fragrant flower category, product details
 
 ## Pending phases
 
-- **Phase 5B.2:** Not started. Phase 5B.1 scope and verification are in `PHASE_5B.md`.
 - **Phase 4E production follow-up:** Migrations 0006/0007 and scheduled pricing trigger have not been reviewed or configured in production; this needs separate authorization and a production readiness plan.
 - **Phase 4F (proposed):** Excel/CSV inventory management.
 - **Phase 5:** Production readiness and security review.
