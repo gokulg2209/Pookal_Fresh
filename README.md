@@ -1,117 +1,138 @@
-# Pookal · multi-page edition
+# Pookal
 
-A responsive wholesale flower store for buyers and a role-restricted desk for staff. One TypeScript project serves both screens and the JSON API. The storefront uses React with the Next.js App Router conventions through Vinext on a Cloudflare Worker. D1 stores the catalogue, staff and orders. R2 holds uploaded images.
+Pookal is a wholesale flower storefront and staff dashboard. It uses Vinext, React, TypeScript, Cloudflare Workers, D1, and R2. The production domains are `pookalfresh.in` and `admin.pookalfresh.in`.
 
-**This release starts in test mode.** The flower photos, prices, delivery charges and Chennai PIN distances are illustrative. No customer account or real payment is needed for the walkthrough. Use fictional details only.
+## Install
 
-## Run locally
-
-Use Node.js 24 LTS and npm. Open the extracted project folder in VS Code. Run these commands from the folder containing package.json. In Windows PowerShell, use npm.cmd if script execution is restricted.
+Use Node.js 22.13 or later and npm. From the project root:
 
 ```sh
 npm ci
-npm run typecheck
-npm test
-npm run build
-npm run db:init
+```
+
+## Local development
+
+Local development uses Wrangler's local D1 and R2 emulators. The production database ID, bucket name, and custom domains remain in `wrangler.jsonc`; local dev does not use remote bindings.
+
+In Windows Git Bash, create the local-only variables file and initialize the local database:
+
+```sh
+cp .dev.vars.example .dev.vars
+npm run db:local:init
 npm run dev
 ```
 
-The first build creates the local Worker configuration. Run db:init only once on an empty local database. For subsequent sessions run npm run dev. Open the loopback URL printed by the terminal, normally http://localhost:5173. Local data lives under .wrangler/state. It is separate from the hosted store. The portable development server simulates staff sign-in on loopback. The built Worker does not simulate sign-in.
+Open:
 
-## Walk through a purchase
+- Customer storefront: <http://127.0.0.1:5173>
+- Admin dashboard: <http://127.0.0.1:5173/admin/dashboard>
 
-1. Choose **Shop Now** or **Explore Categories** from the homepage. Search, filter by stock and price, or open a product. Buy Now uses only the chosen flower. Add to cart keeps a multi-item basket on this device.
-2. For a sample order choose 2 kg of marigolds at ₹120 per kg and base delivery of ₹60. A fresh sample store shows a total of ₹300. Test PIN 600042 is within 40 km. PIN 600048 is outside.
-3. Choose **Proceed to checkout**, enter fictional contact and delivery details and continue to payment. Review the final total, then choose **Place test order**. This records a test order and reduces available inventory.
-4. Open the confirmation, download the basic text invoice or follow Track order. This is an order receipt, not a tax invoice. A guest receipt requires both the order ID and a separate device key. Clearing site data loses that key. Pre-upgrade orders remain available to authorised staff. Their original guest receipts lack the new key.
-5. Open /admin/dashboard from the footer. Update status in Orders, then check /orders. Status refreshes on the detail page. Choose Daily inventory to edit multiple rows and publish them together.
+Stop the server with Ctrl+C. Local D1 and R2 data persists under `.wrangler/state`; it is ignored by Git. Do not put production credentials in `.dev.vars`.
 
-## Routes
+### Local database commands
 
-| Area | Pages |
+All of these commands explicitly use Wrangler's local D1 emulator:
+
+| Command | Purpose |
 | --- | --- |
-| Browse | /, /shop, /shop/[slug], /categories, /categories/[slug] |
-| Order | /cart, /checkout, /payment, /order-success, /order-failed |
-| History | /orders, /orders/[id], /track-order |
-| Information | /about, /contact, /faq, /terms, /privacy-policy, /shipping-policy, /refund-policy |
-| Staff | /admin/login, /admin/dashboard, /admin/products, /admin/products/new, /admin/products/[id]/edit, /admin/categories, /admin/inventory |
-| Operations | /admin/orders, /admin/orders/[id], /admin/customers, /admin/payments, /admin/delivery, /admin/cart-settings, /admin/coupons, /admin/staff, /admin/reports, /admin/settings, /admin/activity-logs |
+| `npm run db:local:init` | Apply pending migrations and insert sample catalogue data if no catalogue exists |
+| `npm run db:local:migrate` | Apply pending SQL migrations locally |
+| `npm run db:local:tables` | List local tables |
+| `npm run db:local:seed` | Insert the sample catalogue only when the catalogue row is absent |
+| `npm run db:local:seed:tamil` | Fill only missing Tamil names on recognized sample flowers in local D1 |
 
-## Daily operation
+The seed is idempotent. It uses `INSERT OR IGNORE` for the initial catalogue row and never updates existing inventory, settings, or orders. The sample catalogue has eight flower products with illustrative prices and stock.
 
-Keep the hosted site owner-private during setup. The first signed-in account to load an empty staff table becomes Owner. For a fresh deployment, configure OWNER_EMAIL before access to restrict bootstrap to that address. This variable does not transfer an existing owner role. Confirm the owner under Staff before granting any other site access.
+The additive `drizzle/0003_inventory_history.sql` migration creates the stock movement ledger. `npm run db:local:init` applies it locally with the other pending migrations. Existing catalogue and order JSON records remain compatible; history starts recording movements after this migration is applied.
 
-| Role | Permissions |
-| --- | --- |
-| Owner | Catalogue, fulfilment, delivery and bag rules, staff grants |
-| Manager | Products, categories, inventory, orders, delivery, coupons and reports |
-| Inventory | Price, quantity, low-stock level and visibility |
-| Orders | Buyer contact details, payment checks and fulfilment |
+The staff desk includes bulk daily inventory, stock adjustments with reasons, product archive/restore, and paginated inventory history. Inventory changes, reservations, and hold releases write their catalogue/order changes and history rows in one D1 batch.
 
-The hosted identity comes from the trusted Sites sign-in layer. Staff email grants do not automatically change private site visibility. On another host, replace lib/access.ts with verified identity middleware before exposing routes. Never accept client-supplied identity headers on a standalone public Worker.
+### Tamil catalogue names and local demo ordering
 
-At opening time, pause orders in Settings if needed. Enter **available** stock excluding existing holds, check every price, then resume. Prices persist until staff change them. Settings accepts one PIN and distance per line, for example `600042 24`. The server checks the configured distance against the inclusive radius. This is a staff-maintained service area, not GPS routing. The base fee plus the distance rate applies unless the discounted subtotal qualifies for free delivery. The shop supports one active public percentage coupon. Leave both time fields blank for all-day orders. Times use IST. For COD orders, only mark Delivered after collecting payment. Weights and rupees use whole numbers.
+Products may include an optional `tamilName` string in the existing D1 catalogue JSON. No migration is needed, and older product records without this field remain valid. Owners and Managers can edit the Tamil name beside the English name in the product editor. Search supports English and Tamil text using Unicode NFC normalization.
 
-## Architecture
+Fresh local sample catalogues include the proposed Tamil names. To add only missing Tamil names to an already seeded local catalogue, run `npm run db:local:seed:tamil`. This command explicitly uses `--local`, matches the known sample English product names, and leaves existing Tamil names and all other catalogue fields intact; it does not update orders or production resources.
 
-```mermaid
-flowchart TD
- Store[Customer routes] --> API[Worker API]
- Desk[Staff routes] --> API
- API --> DB[(D1)]
- API --> Photos[R2]
- API --> Gateway[Zoho Payments]
- Gateway -->|Signed event| API
+### Business catalogue and category shopping
+
+The client-supplied catalogue is maintained in `data/business-catalogue.mjs`: seven stable category IDs and 69 product entries. Missing Tamil names remain absent. `npm run db:local:seed:catalogue` runs a dry-run summary first; review duplicate candidates and per-category counts, then append only missing categories and hidden drafts with `npm run db:local:seed:catalogue -- --apply`. The importer is local-only, idempotent, revision-checked, and does not overwrite products, orders, inventory history, category edits, or image references. It assigns no prices, stock, or images. Existing sample products remain separate and untouched.
+
+Imported products are not visible to customers until an Owner or Manager completes a draft with valid pricing, stock, purchase limits, and a correct image from Admin → Products. Category names, Tamil labels, descriptions, visibility, display order, and category images can be managed independently under Admin → Categories. Category URLs use stable slugs, and changing a category label does not change its existing slug.
+
+The local `.dev.vars.example` opts into demo checkout for `localhost`, `127.0.0.1`, and `::1` with `LOCAL_DEMO_CHECKOUT=true`. It also requires the demo payment mode. The server still honors the saved shop-open setting, and demo checkout remains paused on all non-loopback hosts, including the production domain.
+
+### Local admin authentication
+
+`.dev.vars.example` opts in to a development-only identity. Copy it to `.dev.vars` to use the Owner dashboard locally. To test other roles, change `LOCAL_DEV_AUTH_ROLE` to `Manager`, `Inventory`, or `Orders` and restart `npm run dev`. The role is supplied only by the local configuration; client request headers are not used for local authentication.
+
+Local auth requires both `LOCAL_DEV_AUTH=true` and a Vite development build. Production builds compile with the development flag off, so this setting cannot activate an authentication bypass in a deployed Worker. Production continues to verify Cloudflare Access JWTs and authorize staff through the `staff` table.
+
+### Local image storage
+
+The Worker uses the local R2 emulator in `npm run dev`. Admin image uploads, reads, and replacements use the normal `/api/image` route and persist locally under `.wrangler/state`. These operations do not access the production bucket.
+
+### Product image handling
+
+Product images are selected in the product editor from the gallery or mobile camera, previewed, then optimized in the browser. JPEG, PNG, and WebP are decoded and converted to WebP; iPhone HEIC works in browsers that can decode it and otherwise shows a format conversion hint. Original files are limited to 10 MB, output is limited to 1200 × 1200 and the server accepts at most 1.5 MB. The browser progressively lowers WebP quality toward 300 KB and never enlarges smaller photos.
+
+Uploads are stored as immutable UUID objects in the existing `BUCKET` R2 binding. D1 stores the UUID, lifecycle state, product association, and cleanup timestamps; image bytes are never stored in D1. The catalogue keeps the public `/api/image?id=…` reference, so every replacement has a fresh URL and visible customer sessions receive it on the existing catalogue refresh. Existing `/flowerN.webp` and previously stored `/api/image` references continue to work.
+
+The additive `drizzle/0004_product_images.sql` and `0005_image_cleanup_lock.sql` migrations track pending, attached, and retired uploads and make cleanup race-safe. An upload remains pending until the revision-checked product save succeeds. A failed or abandoned save leaves the previous product unchanged and the new upload eligible for cleanup after the grace period. Replaced or removed images become eligible only after the product save; other catalogue entries, archived products, and order JSON references prevent cleanup. Immediately before deletion, cleanup locks the object and advances the catalogue revision in the same D1 operation, so an in-flight stale product edit cannot attach an object being deleted. The grace period defaults to seven days and can be set to 1–90 with `IMAGE_CLEANUP_GRACE_DAYS`.
+
+Owners can open the dry-run report in the product editor or request `GET /api/image?cleanup=1`. Cleanup is never run from an upload or storefront request. After reviewing a report, an Owner can explicitly request cleanup with a same-origin `POST /api/image?cleanup=1` and JSON body `{"dryRun":false}`. Each candidate is rechecked against catalogue and order references immediately before R2 deletion. The operation is idempotent and capped at 100 objects per request. Legacy bundled image files are not swept by this process.
+
+For local verification, `npm run db:local:migrate` applies the image ledger migration to local D1, and `npm run dev` uses local R2. `npm test` exercises image upload, authorization, catalogue replacement, stale revision handling, retrieval, audit records, and cleanup reference protections. Before production use, review and apply migration `0004_product_images.sql` to production in a separate approved change; no production migration or cleanup is part of this phase.
+
+## Tests and build checks
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npm run deploy:check
 ```
 
-| Module | Responsibility |
-| --- | --- |
-| app/**/page.tsx | Individual App Router pages with metadata |
-| app/ui/Store.tsx | Shared cart and catalogue state, responsive navigation and footer |
-| app/ui/Flowers.tsx | Catalogue, categories, product gallery and quantity controls |
-| app/ui/Purchase.tsx | Cart, delivery, payment, invoices and tracking |
-| app/ui/Admin.tsx and Inventory.tsx | Staff sidebar, reports, product editor, pricing and settings |
-| app/api/market and app/api/image | Server-side actions and image storage |
-| lib/market.ts | Shared schemas, pricing, cart rules and service area |
-| lib/access.ts, zoho.ts, webhook.ts | Identity, provider adapter and signature verification |
-| db/schema.ts and drizzle | D1 schema, indexes and ordered migrations |
-| tests | Node test runner with SQLite and mock provider bindings |
+`npm run deploy:check` builds the production Worker and asks Wrangler for a dry-run bundle. It does not deploy the Worker. Tests use Node's SQLite and mocked bindings; the local-auth tests also verify that the development identity resolver returns no identity in a production build.
 
-## API and reservation lifecycle
+### Playwright browser tests
 
-GET /api/market loads visible products, sales ranking, settings and current revision. Add ?desk=1 for data permitted to the signed-in role. Staff reports cover up to 500 recent orders. Activity shows the last 150 staff events. The storefront refreshes every 30 seconds. POST /api/image accepts compressed WebP from owners or managers. Keep photos public-safe.
+Playwright and Chromium are development-only. After installing project dependencies, install the browser once with:
 
-POST /api/market expects same-origin JSON with an action. Currency uses whole INR, weights use whole kilograms.
+```sh
+npm exec -- playwright install chromium
+```
 
-| Action | Inputs |
-| --- | --- |
-| checkout | id and key as independent random UUIDs, cart keyed by product ID, total, revision, name, phone, address, pin, optional email, instructions, method and coupon |
-| track, simulate | id and device key. Simulation is restricted to demo orders in test mode |
-| advance | Staff submit order id and current status. Only the next transition is accepted |
-| product, bulk, settings | Current revision plus product, products array or settings |
-| staff | Owner supplies email and role, including Remove |
+Run the isolated browser suite with `npm run test:e2e`; use `npm run test:e2e:headed` to watch it, or `npm run test:e2e:ui` to use Playwright's test UI. The suite has one worker, no retries, a 60-second test timeout, a 10-second assertion timeout, a 20-second navigation timeout, and a five-minute global timeout. Open the latest report with `npm run test:e2e:report`.
 
-The server recalculates the quote. A conditional catalogue revision update and order insert run in one D1 transaction. A conflict rolls back the whole change. Order lines retain historical prices. Retry with the same order ID and key to avoid a duplicate. Pending holds default to ten minutes. Receipt checks and catalogue reads reconcile expired reservations, up to five per read. In a quiet store cleanup can run later. Unverified online payments retain stock until provider reconciliation. Before increasing volume, add a scheduled sweep and move large catalogues to indexed product rows.
+`npm run test:visual` captures the desktop and mobile storefront/admin pages into `artifacts/screenshots/desktop/` and `artifacts/screenshots/mobile/`. Screenshots, traces, browser state, and reports are generated locally and ignored by Git.
 
-## Payments and launch checklist
+Browser tests use only `127.0.0.1:5174`. Their runner creates a disposable project copy, a fresh local D1 store, local R2 emulation, local-only Owner auth, and isolated preview catalogue fixtures. It does not reset the normal `.wrangler/state` data. A request guard blocks non-loopback browser traffic. On Windows Git Bash, run the same `npm run` commands from the project root; if Chromium is missing, run the install command above and rerun the test.
 
-1. Keep PAYMENTS unset for the demo. Test orders change stock. Before launch use a clean production database or reconcile test stock and records. Use distinct production and development credentials.
-2. See .env.example for variable names. Complete Zoho Payments India onboarding. Configure Worker secrets ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN and ZOHO_ACCOUNT_ID with payment-link create, read and cancel permissions. Configure PAYMENTS as zoho only after validating the account. Never commit tokens or expose them as public frontend variables.
-3. For a publicly reachable merchant endpoint set ZOHO_WEBHOOK_SECRET and register POST /api/market for payment_link.paid. The private preview cannot receive external callbacks. Verify the signature and provider flow with real merchant sandbox events before launch. The adapter uses [Zoho hosted payment links](https://www.zoho.com/in/payments/api/v1/payment-links/). It checks the provider reference, link ID, currency, status and paid amount server-side. Returning to the shop alone cannot confirm payment. Provider credentials and live settlement were unavailable during development. Verify outbound connectivity, redirect, abandoned link cancellation, failed payment and refunds with the merchant before taking orders. Refund handling remains manual.
-4. Replace sample items, distances, fee and limits. Add the merchant's verified trading details, support contact, privacy, terms, shipping and refund policies. Set data retention, backups, monitoring and rate limits before opening guest checkout. Confirm staff access and test on actual iOS and Android devices.
-5. Keep the deployment private until these checks pass. The included hosting manifest targets the original private project. Assign a fresh project ID and DB/BUCKET bindings for another deployment. Never use the local mock authentication in production.
+## Production configuration and deployment
 
-## Maintenance
+`wrangler.jsonc` keeps the production Worker name, D1 database ID, R2 bucket name, and custom domains. With no `remote: true` binding flags, Wrangler uses local emulators for local development. A normal Wrangler deployment still binds the deployed Worker to the production resources declared in that file.
 
-Run npm test and npm run typecheck before each release. The tests use Node SQLite and mocked Zoho responses. Run npm run build to create the production Worker. For a schema change, update db/schema.ts, run npm run db:generate, review the SQL, and apply only the new migration to existing databases. Never edit applied migrations. Back up the database before a release.
+Cloudflare Access OTP must remain configured for `admin.pookalfresh.in`. Production JWT validation uses `ACCESS_ISSUER` and `ACCESS_AUD`; set these and other production variables in Cloudflare/Wrangler configuration. Store credentials only as Worker secrets, never in `.env`, `.dev.vars`, or the repository. `.env.example` is a reference for the names and shape of production values.
 
-For a future native client, introduce versioned API routes with a verified mobile identity and token flow. Reuse the pricing, reservation and fulfilment rules. For larger catalogues, move products into indexed rows and paginate order history.
+After reviewing the build and confirming the production configuration, deployment is:
 
-## Deployment, costs and troubleshooting
+```sh
+npm run deploy
+```
 
-- Build with npm run build. The hosted version uses the Sites Worker manifest with D1 and R2 bindings. Keep site access private until merchant approval. For an existing v1 database apply only drizzle/0002_activity.sql. A fresh local setup uses npm run db:init once. The hosted publishing workflow applies pending migrations.
-- Budget target for a small shop is ₹0 monthly infrastructure while within applicable free quotas. Allow roughly ₹550–₹1,000 per year for a .in domain, plus tax, gateway charges and any hosting or storage overages. These are planning estimates, not a provider quote.
-- A missing table means the local migration has not been applied to the current state directory. A conflict means another stock change or order committed. Refresh and reapply the edit. If a buyer sees no receipt, use the original browser or contact authorised order staff.
-- Admin access requires a permitted identity and site access. Use the local development sign-in only on loopback. Do not deploy the development server. For a different host, implement identity verification before opening the API.
-- The included imagery and sample delivery data support a demonstration. Configure the merchant contact fields and review the sample policy pages before launch. Reviews are omitted until genuine reviews are supplied. Best sellers appear when qualifying order data exists.
+This command publishes to Cloudflare. It was not run while preparing the local development environment.
+
+Database changes require a new reviewed SQL migration. Commands that can access Cloudflare production resources are explicitly named `db:remote:*`; do not use them for local setup. Local commands are named `db:local:*` and include `--local` explicitly.
+
+## Payment integration
+
+Payment integration is maintained separately. The application currently uses the existing demo/Zoho selection and server-side payment verification behavior. Do not place provider credentials in local variables or commit them. Configure production provider secrets only through the approved Cloudflare secret workflow.
+
+## Troubleshooting
+
+- **Missing local tables:** run `npm run db:local:migrate` or `npm run db:local:init`.
+- **Sample catalogue is missing:** run `npm run db:local:seed`. Existing catalogue data is preserved.
+- **Admin role is blank:** confirm `.dev.vars` exists, `LOCAL_DEV_AUTH=true`, and the role is one of Owner, Manager, Inventory, or Orders; restart the dev server after editing.
+- **Images disappear between sessions:** keep the same `.wrangler/state` directory and do not delete it; it stores local D1 and R2 data.
+- **Local data needs a clean reset:** stop the dev server and remove only the local `.wrangler/state` directory. This does not affect Cloudflare production resources.
+- **Production admin sign-in fails:** check Cloudflare Access policy and the production `ACCESS_ISSUER` / `ACCESS_AUD` values. Do not enable local auth in production as a workaround.

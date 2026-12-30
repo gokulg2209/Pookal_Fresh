@@ -56,17 +56,20 @@ export function Stepper({
   min,
   max,
   set,
+  label = "quantity",
 }: {
   n: number;
   min: number;
   max: number;
   set: (n: number) => void;
+  label?: string;
 }) {
   return (
-    <div className="step">
+    <div className="step quantity-step" aria-label={`${label}, ${n} kilograms`}>
       <button
         type="button"
-        aria-label="Decrease quantity"
+        aria-label={n <= min ? `Remove ${label}; below the ${min} kg minimum` : `Decrease ${label} by 1 kg`}
+        title={n <= min ? `Remove item (minimum is ${min} kg)` : "Decrease by 1 kg"}
         onClick={() => set(n <= min ? 0 : n - 1)}
       >
         <Minus size={17} />
@@ -74,7 +77,7 @@ export function Stepper({
       {n} kg
       <button
         type="button"
-        aria-label="Increase quantity"
+        aria-label={`Increase ${label} by 1 kg`}
         disabled={n >= max}
         onClick={() => set(n + 1)}
       >

@@ -8,6 +8,8 @@ import {
   checkout,
   flower,
 } from "../lib/market.ts";
+import { adjustedStock, lowStock } from "../lib/inventory.ts";
+import { normalizeSearchText, productMatches, productAvailability, availablePurchaseMaximum } from "../lib/product.ts";
 test("two kilos plus delivery", () => {
   const bill = quote(seed, { f0: 2 });
   assert.equal(bill.total, 300);
@@ -74,4 +76,50 @@ test("price, distance, threshold and coupon follow the correct order", () => {
   assert.equal(quote(shop, { f0: 2 }, "600042", "PK").total, 324);
   assert.equal(quote(shop, { f0: 5 }, "600042", "PK").fee, 0);
   assert.throws(() => quote(shop, { f0: 2 }, "600042", "WRONG"));
+});
+test("stock adjustments use whole kilos and reject negative inventory", () => {
+  assert.equal(adjustedStock(8, 4, "add"), 12);
+  assert.equal(adjustedStock(8, 4, "reduce"), 4);
+  assert.equal(adjustedStock(8, 0, "set"), 0);
+  assert.throws(() => adjustedStock(2, 3, "reduce"), /below zero/);
+  assert.throws(() => adjustedStock(8, 1.5, "add"), /whole kilogram/);
+  assert.throws(() => adjustedStock(8, 0, "add"), /at least 1 kg/);
+});
+test("low stock and out of stock use the configured threshold", () => {
+  assert.equal(lowStock(0, 1, 5), true);
+  assert.equal(lowStock(2, 1, 5), true);
+  assert.equal(lowStock(8, 1, 5), false);
+});
+test("archived products and changed stock cannot be quoted from a saved cart", () => {
+  assert.throws(() =>
+    quote({ ...seed, products: [{ ...seed.products[0], archived: true }] }, { f0: 1 }),
+  );
+  assert.throws(() =>
+    quote({ ...seed, products: [{ ...seed.products[0], stock: 1 }] }, { f0: 2 }),
+    /only 1 kg available/,
+  );
+});
+
+test("Tamil flower names are optional, validated, searchable and normalized", () => {
+  const old = { ...seed.products[1] };
+  delete old.tamilName;
+  assert.equal(flower.safeParse(old).success, true);
+  const bilingual = { ...seed.products[1], tamilName: "மல்லிகை" };
+  assert.equal(flower.safeParse(bilingual).success, true);
+  assert.equal(productMatches(bilingual, "Jasm"), true);
+  assert.equal(productMatches(bilingual, "மல்லிகை"), true);
+  assert.equal(productMatches(seed.products[2], "rose"), true);
+  assert.equal(normalizeSearchText("மல்லிகை"), normalizeSearchText("மல்லிகை".normalize("NFD")));
+  assert.equal(productMatches(bilingual, "மல்லி"), true);
+});
+
+test("available purchase limits respect whole kilogram minimums, stock and cart weight", () => {
+  const p = { ...seed.products[0], min: 2, max: 6, stock: 4 };
+  assert.equal(availablePurchaseMaximum(p, 1, 5), 4);
+  assert.equal(availablePurchaseMaximum(p, 4, 5), 1);
+  assert.equal(productAvailability({ ...p, stock: 1 }), "unavailable");
+  assert.equal(productAvailability({ ...p, stock: 4, low: 5 }), "low");
+  assert.equal(productAvailability({ ...p, stock: 10, low: 5 }), "available");
+  assert.throws(() => quote({ ...seed, products: [p] }, { f0: 1 }), /minimum order/);
+  assert.throws(() => quote({ ...seed, products: [p] }, { f0: 5 }), /only 4 kg available/);
 });

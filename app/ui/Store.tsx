@@ -4,32 +4,35 @@ import {
   useContext,
   useState,
   useEffect,
-  useLayoutEffect,
   useCallback,
   useRef,
+  useId,
 } from "react";
+import {refreshDue} from "@/lib/dashboard";
 import { usePathname } from "next/navigation";
-import { api, Modal } from "./shared";
+import { api, Modal, Stepper } from "./shared";
 import { useScrolled } from "./Motion";
 import {
   type Cart,
   type Data,
-  delivery,
+  type Category,
+  delivery, deliveryFee,
   slug,
   productPath,
+  money,
 } from "@/lib/market";
 import {
   Search,
+  X,
   ShoppingBag,
-  Menu,
   Home,
   LayoutGrid,
   MapPin,
   Package,
-  Flower2,
   ChevronDown,
-  Truck,
 } from "lucide-react";
+import { productMatches, productAvailability, availablePurchaseMaximum } from "@/lib/product";
+import { ProductImage } from "./ProductImage";
 export function get<T>(key: string, base: T): T {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null") ?? base;
@@ -58,80 +61,129 @@ export function Store({ children }: { children: React.ReactNode }) {
   const path = usePathname(),
     desk = path.startsWith("/admin");
   const [d, data] = useState<Data>(),
-    [showVideo, setShowVideo] = useState(false),
-    [ready, setReady] = useState(false),
-    [exiting, setExiting] = useState(false),
-    [loaderDone, setLoaderDone] = useState(false),
     [cart, set] = useState<Cart>({}),
     [pin, pick] = useState(""),
     [message, say] = useState(""),
     [failed, fail] = useState(false);
-  const seq = useRef(0);
+  const board = path === "/admin/dashboard" || path === "/admin/reports";
+  const scope = desk ? path : "store";
+  const failures = useRef(0),
+    attempt = useRef(0),
+    abort = useRef<AbortController | null>(null);
+  const cartRef = useRef<Cart>({});
+  const seq = useRef(0),
+    inFlight = useRef<
+      { desk: boolean; sequence: number; promise: Promise<void> } | undefined
+    >(undefined),
+    currentData = useRef<Data | undefined>(undefined),
+    previousDesk = useRef(desk);
   const reload = useCallback(async () => {
+    if (inFlight.current?.desk === desk) return inFlight.current.promise;
     const n = ++seq.current;
-    try {
-      const fresh = await api<Data>(undefined, desk);
-      if (n === seq.current) {
-        data(fresh);
-        fail(false);
+    const controller = new AbortController();
+    abort.current = controller;
+    const timeout = board
+      ? window.setTimeout(() => controller.abort(), 20000)
+      : undefined;
+    attempt.current = Date.now();
+    const promise = (async () => {
+      try {
+        const cursor = currentData.current?.cursor;
+        const detail = scope.match(/^\/admin\/orders\/([^/]+)$/)?.[1];
+        const suffix = board
+          ? "&dashboard=1" + (cursor != null ? "&after=" + cursor : "")
+          : detail
+            ? "&detail=" + encodeURIComponent(detail)
+            : desk
+              ? "&view=" + encodeURIComponent(scope.split("/")[2] || "")
+              : "";
+        const response = await fetch(
+          "/api/market" + (desk ? "?desk=1" + suffix : ""),
+          { cache: "no-store", signal: controller.signal },
+        );
+        if (!response.ok) throw Error("Refresh failed");
+        const fresh = (await response.json()) as Data;
+        if (n === seq.current) {
+          const previous = currentData.current;
+          if (!previous || JSON.stringify(previous) !== JSON.stringify(fresh)) {
+            currentData.current = fresh;
+            data(fresh);
+          }
+          failures.current = 0;
+          fail(false);
+        }
+      } catch {
+        if (n === seq.current) {
+          failures.current++;
+          fail(true);
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (inFlight.current?.sequence === n) inFlight.current = undefined;
       }
-    } catch {
-      fail(true);
-    }
-  }, [desk]);
+    })();
+    inFlight.current = { desk, sequence: n, promise };
+    return promise;
+  }, [desk, board, scope]);
   useEffect(() => {
     function sync() {
+      if (previousDesk.current !== desk) {
+        previousDesk.current = desk;
+        currentData.current = undefined;
+        data(undefined);
+      }
       set(get("bag", {}));
-      pick(get("pin", ""));
+      cartRef.current = get("bag", {});
+      pick(
+        (current) =>
+          current ||
+          sessionStorage.getItem("zone") ||
+          get<{ pin?: string }>("guest", {}).pin ||
+          "",
+      );
       void reload();
     }
     function restore(e: PageTransitionEvent) {
       if (e.persisted) sync();
     }
+    function onFocus() {
+      if (!document.hidden) void reload();
+    }
+    function onVisibility() {
+      if (!document.hidden) void reload();
+    }
     sync();
     window.addEventListener("pageshow", restore);
-    window.addEventListener("storage", sync);
-    const id = setInterval(() => {
-      if (!desk && !document.hidden) void reload();
-    }, 30000);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (!desk) window.addEventListener("storage", sync);
+    const id = setInterval(
+      () => {
+        if (
+          (!desk && !document.hidden) ||
+          (board &&
+            refreshDue(
+              !document.hidden,
+              !!inFlight.current,
+              Date.now() - attempt.current,
+              failures.current,
+            ))
+        )
+          void reload();
+      },
+      board ? 1000 : 30000,
+    );
     return () => {
       clearInterval(id);
+      seq.current++;
+      abort.current?.abort();
+      inFlight.current = undefined;
       window.removeEventListener("pageshow", restore);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("storage", sync);
     };
   }, [desk, reload]);
-  useLayoutEffect(() => {
-    try {
-      const nav = performance.getEntriesByType("navigation")[0] as
-        | PerformanceNavigationTiming
-        | undefined;
-      const navType = nav?.type;
-      const fromSameOrigin =
-        typeof document !== "undefined" &&
-        document.referrer.startsWith(window.location.origin);
-
-      // Skip the intro video only when navigating internally between pages or using back/forward
-      if (navType === "back_forward" || (navType !== "reload" && fromSameOrigin)) {
-        setLoaderDone(true);
-        return;
-      }
-    } catch {
-      // Ignore navigation timing errors and fall back to showing the intro loader
-    }
-    setShowVideo(true);
-    const t = setTimeout(() => setReady(true), 2000);
-    return () => clearTimeout(t);
-  }, []);
-  useEffect(() => {
-    if (showVideo && d && ready && !exiting) {
-      const start = requestAnimationFrame(() => setExiting(true));
-      const done = setTimeout(() => setLoaderDone(true), 620);
-      return () => {
-        cancelAnimationFrame(start);
-        clearTimeout(done);
-      };
-    }
-  }, [showVideo, d, ready, exiting]);
   useEffect(() => {
     if (message) {
       const t = setTimeout(() => say(""), 2600);
@@ -139,37 +191,71 @@ export function Store({ children }: { children: React.ReactNode }) {
     }
   }, [message]);
   function change(id: string, n: number) {
-    const next = id ? { ...cart } : {};
+    const current = cartRef.current;
+    const next = id ? { ...current } : {};
     if (n) next[id] = n;
     else delete next[id];
+    const prices = get<Record<string, number>>("prices", {});
+    if (!n) delete prices[id];
+    else {
+      const p = d?.products.find((p) => p.id === id);
+      if (
+        !p ||
+        !Number.isInteger(n) ||
+        n < 1 ||
+        (n > (current[id] || 0) &&
+          (!d?.settings.open ||
+            n < p.min ||
+            n > Math.min(p.stock, p.max) ||
+            (p.availability && p.availability !== "regular") ||
+            Object.values(next).reduce((v, k) => v + k, 0) > d.settings.limit))
+      )
+        return say("Check availability and quantity limits.");
+      if (!current[id]) prices[id] = p.price;
+    }
+    put("prices", id ? prices : {});
+    cartRef.current = next;
     set(next);
     put("bag", next);
     if (id && n && !cart[id]) say("Added to cart");
   }
-  const loader = !loaderDone && (
+  const loader = !d && (
     <div
-      className={`loading ${exiting ? "is-exiting" : ""}`}
-      aria-hidden={exiting}
+      className={desk ? "store-loading desk-loading" : "store-loading"}
+      ref={(node) => {
+        if (node && desk)
+          node.dataset.theme = get(
+            "desk-dark",
+            matchMedia("(prefers-color-scheme: dark)").matches,
+          )
+            ? "dark"
+            : "light";
+      }}
+      role={failed ? "alert" : "status"}
     >
-      {!d && failed ? (
-        <div className="loading-error">
+      {failed ? (
+        <div className="store-load-error">
           <Logo />
+          <p>
+            {desk
+              ? "Dashboard unavailable. Check your connection."
+              : "We could not load today’s flower catalogue."}
+          </p>
           <button className="primary" onClick={reload}>
-            Could not load the market. Retry
+            Try again
           </button>
         </div>
-      ) : showVideo ? (
-        <div className="video-loader" aria-label="Opening market">
-          <video
-            src="/loaderp.mp4"
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="auto"
-          />
+      ) : (
+        <div
+          className="store-skeleton"
+          aria-label={desk ? "Loading admin" : "Loading flower catalogue"}
+        >
+          <div />
+          <div />
+          <div />
+          <div />
         </div>
-      ) : null}
+      )}
     </div>
   );
   return (
@@ -184,15 +270,16 @@ export function Store({ children }: { children: React.ReactNode }) {
             pin,
             setPin: (p) => {
               pick(p);
-              put("pin", p);
+              if(path==="/checkout") sessionStorage.removeItem("zone");
+              else sessionStorage.setItem("zone",p);
             },
             reload,
             notify: say,
           }}
         >
           {failed && (
-            <button className="warn" onClick={reload}>
-              Market refresh failed. Retry
+            <button className={desk?"desk-retry":"warn"} onClick={reload}>
+              {desk?"Offline or stale data. Retry":"Market refresh failed. Retry"}
             </button>
           )}
           {desk ? (
@@ -202,6 +289,8 @@ export function Store({ children }: { children: React.ReactNode }) {
               <Navigation />
               <main className="wrap content">{children}</main>
               <Footer />
+              { !["/cart","/checkout","/payment"].includes(path) && <MobileBottomNavigation /> }
+              <FloatingCart />
             </>
           )}
           {message && (
@@ -236,7 +325,7 @@ export function Pin() {
         Delivery PIN code
         <input
           value={pin}
-          inputMode="numeric"
+          autoComplete="postal-code" inputMode="numeric"
           maxLength={6}
           placeholder="Enter 6 digits"
           onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
@@ -245,168 +334,157 @@ export function Pin() {
       {pin.length === 6 && (
         <p className={zone ? "hint" : "warn"}>
           {zone
-            ? "Delivery available · " + zone.km + " km " + (s.eta || "")
+            ? "Delivery available · " + zone.km + " km" + (s.eta ? " · " + s.eta : "") + " · Delivery fee from " + money(deliveryFee(s,pin))
             : "We don’t deliver to this PIN code yet."}
         </p>
       )}
-      {demo && <small>Sample PIN codes · 600042 inside, 600048 outside.</small>}
+      {s.free ? <small>Free delivery above {money(s.free)} where serviceable.</small> : null}
+      {demo && <small>Test catalogue and sample delivery zones.</small>}
     </div>
   );
 }
-export function categories(d: Data) {
-  return d.products.filter(
-    (p, i, a) => a.findIndex((v) => p.category === v.category) === i,
-  );
+export function categories(d: Data): Category[] {
+  if (d.categories?.length) return [...d.categories].sort((a, b) => a.displayOrder - b.displayOrder);
+  const seen = new Set<string>();
+  return d.products.flatMap((product, index) => {
+    const id = slug(product.category);
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [{ id, name: product.category, slug: id, image: product.image, displayOrder: index, visible: true }];
+  });
 }
-const links = [
-  ["Home", "/"],
-  ["Shop", "/shop"],
-  ["Categories", "/categories"],
-  ["About Us", "/about"],
-  ["Contact Us", "/contact"],
-];
-const mobile = [Home, Flower2, LayoutGrid, ShoppingBag, Package];
-function Navigation() {
-  const { pin, d, cart } = useStore(),
-    path = usePathname(),
-    scrolled = useScrolled(16),
-    [panel, open] = useState(""),
-    [q, set] = useState("");
+function DeliverySelector({ onClick, mobile = false }: { onClick: () => void; mobile?: boolean }) {
+  const { pin, d } = useStore();
+  const service = delivery(d.settings, pin);
+  return <button type="button" className={`delivery-selector ${mobile ? "delivery-mobile" : ""}`} onClick={onClick} aria-label="Change delivery PIN code">
+    <MapPin size={19} />
+    <span><small>{mobile ? "Deliver to" : "Delivery location"}</small><strong>{service ? pin : pin ? "Check " + pin : "Choose PIN"}</strong></span>
+    <ChevronDown size={16} />
+  </button>;
+}
+
+function SearchBar() {
+  const { d, cart, change } = useStore();
+  const input = useRef<HTMLInputElement>(null);
+  const [q, setQ] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [active, setActive] = useState(0);
+  const suggestionsId = useId();
+  useEffect(() => {
+    setQ(query("q"));
+    setRecent(get("recent-searches", [] as string[]));
+    const focus = () => { if (input.current?.offsetParent !== null) input.current?.focus(); };
+    window.addEventListener("pookal:focus-search", focus);
+    return () => window.removeEventListener("pookal:focus-search", focus);
+  }, []);
+  const term = q.trim();
+  const results = term ? d.products.filter((p) => productMatches(p, term, categories(d).find((item) => item.id === p.categoryId || item.name === p.category))).slice(0, 5) : [];
+  function submit(value = q) {
+    const normalized = value.trim();
+    if (!normalized) { window.location.assign("/shop"); return; }
+    const next = [normalized, ...recent.filter((item) => item.toLowerCase() !== normalized.toLowerCase())].slice(0, 5);
+    setRecent(next);
+    put("recent-searches", next);
+    window.location.assign("/shop?q=" + encodeURIComponent(normalized));
+  }
+  return <div className="search-wrap">
+    <form className="store-search" role="search" onSubmit={(event) => { event.preventDefault(); if (focused && results[active]) window.location.assign(productPath(results[active])); else submit(); }}>
+      <Search size={19} aria-hidden="true" />
+      <input ref={input} type="text" value={q} onChange={(event) => { setQ(event.target.value); setActive(0); }} onKeyDown={(event) => {
+        if (event.key === "ArrowDown" && results.length) { event.preventDefault(); setActive((value) => (value + 1) % results.length); }
+        if (event.key === "ArrowUp" && results.length) { event.preventDefault(); setActive((value) => (value + results.length - 1) % results.length); }
+        if (event.key === "Escape") setFocused(false);
+      }} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(false), 150)} aria-label="Search flowers and categories" aria-expanded={focused && (!!term || recent.length > 0)} aria-controls={suggestionsId} placeholder="Search flowers, colours or categories" />
+      {q && <button type="button" className="search-clear" aria-label="Clear search" onMouseDown={(event) => event.preventDefault()} onClick={() => { setQ(""); input.current?.focus(); }}><X size={17} /></button>}
+      <button className="search-submit" aria-label="Search"><Search size={18} /></button>
+    </form>
+    {focused && (term || recent.length > 0) && <div className="search-suggestions" id={suggestionsId} role="group" aria-label="Search suggestions">
+      {term ? results.length ? results.map((p, index) => {
+        const inCart = cart[p.id] || 0;
+        const otherKg = Object.entries(cart).reduce((sum, [id, kg]) => sum + (id === p.id ? 0 : kg), 0);
+        const max = availablePurchaseMaximum(p, otherKg, d.settings.limit);
+        const available = d.settings.open && p.availability !== "preorder" && p.availability !== "unavailable" && max >= p.min;
+        return <div className={`search-result ${index === active ? "active" : ""}`} key={p.id}>
+          <a className="search-result-link" href={productPath(p)}>
+            <ProductImage src={p.image} alt="" />
+            <span className="search-result-copy"><strong>{p.name}{p.tamilName && <> <span lang="ta">({p.tamilName})</span></>}</strong><small>{money(p.price)} / kg · {productAvailability(p) === "unavailable" ? "Out of stock" : productAvailability(p) === "low" ? `Low stock · ${p.stock} kg` : `${p.stock} kg available`}</small></span>
+          </a>
+          {inCart > 0 ? <Stepper n={inCart} min={p.min} max={max} set={(value) => change(p.id, value)} label={p.name} /> : <button type="button" className="search-quick-add" disabled={!available} onMouseDown={(event) => event.preventDefault()} onClick={() => change(p.id, p.min)}>{!d.settings.open ? "Paused" : max < p.min ? "Unavailable" : "Add"}</button>}
+        </div>;
+      }) : <p>No flowers found. Try a flower or category name.</p> : <>
+        <small>Recent searches</small>
+        {recent.map((item) => <button type="button" key={item} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(item)}>{item}</button>)}
+      </>}
+      {term && <button type="button" className="search-all" onMouseDown={(event) => event.preventDefault()} onClick={() => submit()}>View all matches for “{q.trim()}”</button>}
+    </div>}
+  </div>;
+}
+
+function CartButton() {
+  const { cart, d } = useStore();
   const count = Object.keys(cart).length;
-  const active = (url: string) =>
-    path === url || path.startsWith(url + "/") ? "active" : "";
-  return (
-    <>
-      <div className="announce">
-        <Truck size={16} />
-        <span>
-          {d.settings.announcement ||
-            "Fresh every morning · Local delivery within " +
-              d.settings.radius +
-              " km"}
-        </span>
-        {d.demo && <small>Demo</small>}
-      </div>
-      <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
-        <div className="wrap nav nav-pill">
-          <button
-            className="mobile"
-            aria-label="Menu"
-            onClick={() => open("Menu")}
-          >
-            <Menu />
-          </button>
+  const subtotal = Object.entries(cart).reduce((sum, [id, kg]) => sum + (d.products.find((p) => p.id === id)?.price || 0) * kg, 0);
+  return <a className="header-cart" href="/cart" aria-label={`Cart, ${count} items, subtotal ${money(subtotal)}`}><span className="header-cart-icon"><ShoppingBag size={20} /><b>{count}</b></span><span><small>Cart</small><strong>{money(subtotal)}</strong></span></a>;
+}
+
+function Navigation() {
+  const { pin, d } = useStore();
+  const path = usePathname();
+  const scrolled = useScrolled(4);
+  const [locationOpen, openLocation] = useState(false);
+  useEffect(() => {
+    const open = () => openLocation(true);
+    window.addEventListener("pookal:open-location", open);
+    return () => window.removeEventListener("pookal:open-location", open);
+  }, []);
+  return <>
+    {d.settings.announcement && <div className="store-announcement">{d.settings.announcement}</div>}
+    <header className={`store-header ${scrolled ? "is-scrolled" : ""}`}>
+      <div className="wrap store-header-inner">
+        <div className="desktop-header">
           <Logo />
-          <nav>
-            {links.map(([name, url]) => (
-              <div className="navlink" key={url}>
-                <a href={url} className={active(url)}>
-                  {name}
-                  {name === "Categories" && <ChevronDown size={15} />}
-                </a>
-                {name === "Categories" && (
-                  <div className="drop">
-                    {categories(d).map((p) => (
-                      <a key={p.id} href={"/categories/" + slug(p.category)}>
-                        {p.category}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </nav>
-          <div className="tools">
-            <button
-              aria-label="Delivery location"
-              onClick={() => open("Delivery area")}
-            >
-              <MapPin />
-              <span>{delivery(d.settings, pin) ? pin : "Location"}</span>
-            </button>
-            <button aria-label="Search" onClick={() => open("Search flowers")}>
-              <Search />
-            </button>
-            <a className="desktop" href="/orders" aria-label="My orders">
-              <Package />
-            </a>
-            <a
-              className="bag primary"
-              href="/cart"
-              aria-label={"Cart " + count}
-            >
-              <ShoppingBag />
-              <span>Cart</span>
-              <b>{count}</b>
-            </a>
-          </div>
+          <DeliverySelector onClick={() => openLocation(true)} />
+          <SearchBar />
+          <a className={`header-orders ${path.startsWith("/orders") ? "active" : ""}`} href="/orders"><Package size={19} /><span>My orders</span></a>
+          <CartButton />
         </div>
-      </header>
-      <nav className="bottom">
-        {[...links.slice(0, 3), ["Cart", "/cart"], ["Orders", "/orders"]].map(
-          ([name, url], i) => {
-            const Icon = mobile[i];
-            return (
-              <a key={url} className={active(url)} href={url}>
-                <Icon size={20} />
-                {name}
-                {i === 3 && count ? " (" + count + ")" : ""}
-              </a>
-            );
-          },
-        )}
-      </nav>
-      {panel && (
-        <Modal title={panel} close={() => open("")}>
-          {panel === "Delivery area" ? (
-            <>
-              <Pin />
-              <button
-                className="primary full"
-                disabled={!delivery(d.settings, pin)}
-                onClick={() => open("")}
-              >
-                Use this location
-              </button>
-            </>
-          ) : panel === "Menu" ? (
-            <div className="stack">
-              {[
-                ...links,
-                ["Track order", "/track-order"],
-                ["Staff dashboard", "https://admin.pookalfresh.in/admin/dashboard"],
-              ].map(([n, u]) => (
-                <a href={u} key={u}>
-                  {n}
-                </a>
-              ))}
-            </div>
-          ) : (
-            <form action="/shop">
-              <input
-                aria-label="Search flowers"
-                name="q"
-                value={q}
-                placeholder="Search flowers"
-                onChange={(e) => set(e.target.value)}
-              />
-              <div className="stack">
-                {d.products
-                  .filter((p) => p.name.toLowerCase().includes(q.toLowerCase()))
-                  .slice(0, 5)
-                  .map((p) => (
-                    <a key={p.id} href={productPath(p)}>
-                      {p.name}
-                    </a>
-                  ))}
-              </div>
-              <button className="primary full">Search shop</button>
-            </form>
-          )}
-        </Modal>
-      )}
-    </>
-  );
+        <div className="mobile-header-top">
+          <DeliverySelector mobile onClick={() => openLocation(true)} />
+          <Logo />
+          <a className="mobile-orders" href="/orders" aria-label="My orders"><Package size={20} /></a>
+        </div>
+        <div className="mobile-header-search"><SearchBar /></div>
+      </div>
+      <nav className="category-nav" aria-label="Flower categories"><div className="wrap category-nav-inner"><a href="/shop">All flowers</a>{categories(d).map((item) => <a key={item.id} href={`/categories/${item.slug}`}>{item.name}</a>)}</div></nav>
+    </header>
+    {locationOpen && <Modal title="Delivery location" close={() => openLocation(false)}><p>Enter your six-digit PIN code to check delivery availability.</p><Pin /><button type="button" className="primary full" disabled={!delivery(d.settings, pin)} onClick={() => openLocation(false)}>{delivery(d.settings, pin) ? "Use this PIN" : "Enter a serviceable PIN"}</button></Modal>}
+  </>;
+}
+
+function MobileBottomNavigation() {
+  const { cart } = useStore();
+  const path = usePathname();
+  const active = (url: string) => path === url || path.startsWith(url + "/");
+  const items = [
+    { label: "Home", href: "/", Icon: Home },
+    { label: "Categories", href: "/categories", Icon: LayoutGrid },
+    { label: "Search", href: "", Icon: Search },
+    { label: "Orders", href: "/orders", Icon: Package },
+    { label: "Cart", href: "/cart", Icon: ShoppingBag },
+  ];
+  return <nav className="mobile-bottom-nav" aria-label="Main navigation">{items.map(({ label, href, Icon }) => href ? <a key={label} href={href} className={active(href) ? "active" : ""} aria-current={active(href) ? "page" : undefined}><span className="bottom-icon"><Icon size={19} />{label === "Cart" && Object.keys(cart).length > 0 && <b className="bottom-badge">{Object.keys(cart).length}</b>}</span><small>{label}</small></a> : <button key={label} type="button" onClick={() => window.dispatchEvent(new Event("pookal:focus-search"))}><span className="bottom-icon"><Icon size={19} /></span><small>{label}</small></button>)}</nav>;
+}
+
+function FloatingCart() {
+  const { cart, d } = useStore();
+  const path = usePathname();
+  const entries = Object.entries(cart);
+  if (!entries.length || ["/cart", "/checkout", "/payment", "/order-success"].includes(path)) return null;
+  const weight = entries.reduce((sum, [, kg]) => sum + kg, 0);
+  const subtotal = entries.reduce((sum, [id, kg]) => sum + (d.products.find((p) => p.id === id)?.price || 0) * kg, 0);
+  const needsReview = entries.some(([id, kg]) => { const product = d.products.find((p) => p.id === id); return !product || kg > product.stock || kg > product.max; });
+  return <aside className="floating-cart" aria-label="Cart summary"><div className="floating-cart-summary"><strong>{entries.length} {entries.length === 1 ? "item" : "items"}</strong><span>{weight} kg</span><b>{money(subtotal)}</b>{needsReview && <small>Check availability</small>}{!d.settings.open && <small>Ordering paused</small>}</div><a href="/cart">View cart <span aria-hidden="true">→</span></a></aside>;
 }
 export function Contact() {
   const s = useStore().d.settings;
@@ -427,8 +505,8 @@ export function Contact() {
 function Footer() {
   const { d } = useStore();
   return (
-    <footer>
-      <div className="wrap foot">
+    <footer className="store-footer">
+      <div className="wrap foot footer-grid">
         <div>
           <Logo />
           <p>
@@ -438,20 +516,19 @@ function Footer() {
         </div>
         <div>
           <b>Explore</b>
-          {links.slice(1).map(([n, u]) => (
+          {[["Shop", "/shop"], ["Categories", "/categories"], ["About Pookal", "/about"], ["Contact us", "/contact"]].map(([n, u]) => (
             <a key={u} href={u}>
               {n}
             </a>
           ))}
-          <a href="https://admin.pookalfresh.in/admin/dashboard">Staff dashboard</a>
         </div>
         <div>
           <b>Flowers</b>
           {categories(d)
             .slice(0, 5)
-            .map((p) => (
-              <a key={p.id} href={"/categories/" + slug(p.category)}>
-                {p.category}
+            .map((item) => (
+              <a key={item.id} href={"/categories/" + item.slug}>
+                {item.name}
               </a>
             ))}
         </div>

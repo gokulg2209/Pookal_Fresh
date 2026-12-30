@@ -26,16 +26,14 @@
       "binding": "DB",
       "database_name": "pookal-db",
       "database_id": "531cd352-a9bf-4b97-b294-8e423b703f3d",
-      "migrations_dir": "drizzle",
-      "remote": true
+      "migrations_dir": "drizzle"
     }
   ],
 
   "r2_buckets": [
     {
       "binding": "BUCKET",
-      "bucket_name": "pookal-images",
-      "remote": true
+      "bucket_name": "pookal-images"
     }
   ],
 
@@ -43,6 +41,7 @@
   "PAYMENTS": "demo",
   "OWNER_EMAIL": "pookalfresh@gmail.com",
   "ACCESS_ISSUER": "https://lively-truth-51ea.cloudflareaccess.com",
-  "ACCESS_AUD": "d574d3dab8d1ec7e54878ba3b86edc7f2abdb76e7f1ce25a5ef856d6e0cbbac5"
+  "ACCESS_AUD": "d574d3dab8d1ec7e54878ba3b86edc7f2abdb76e7f1ce25a5ef856d6e0cbbac5",
+  "IMAGE_CLEANUP_GRACE_DAYS": "7"
 }
 }

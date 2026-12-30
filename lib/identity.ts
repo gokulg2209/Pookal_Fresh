@@ -1,5 +1,8 @@
+/// <reference types="vite/client" />
+
 import { env } from "cloudflare:workers";
 import { headers } from "next/headers";
+import { localStaffIdentity } from "@/lib/local-auth";
 
 import {
   createRemoteJWKSet,
@@ -11,6 +14,16 @@ let keys:
   | undefined;
 
 export async function getStaffIdentity() {
+  const localIdentity = localStaffIdentity(
+    {
+      enabled: env.LOCAL_DEV_AUTH,
+      email: env.LOCAL_DEV_AUTH_EMAIL,
+      role: env.LOCAL_DEV_AUTH_ROLE,
+    },
+    import.meta.env.DEV,
+  );
+  if (localIdentity) return localIdentity;
+
   const issuer = env.ACCESS_ISSUER;
   const audience = env.ACCESS_AUD;
 

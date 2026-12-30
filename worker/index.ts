@@ -1,4 +1,5 @@
 import handler from "vinext/server/fetch-handler";
+import { activateDuePrices } from "../lib/scheduled-pricing";
 
 const admin = "admin.pookalfresh.in";
 const shop = "pookalfresh.in";
@@ -44,5 +45,9 @@ export default {
     }
 
     return handler.fetch(request, env, ctx);
+  },
+  // A cron trigger can be enabled only through a separately reviewed production change.
+  scheduled(_controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
+    ctx.waitUntil(activateDuePrices(env.DB, Date.now()));
   },
 };

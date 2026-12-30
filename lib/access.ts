@@ -10,6 +10,10 @@ export async function role() {
     return "";
   }
 
+  if ("localRole" in user && user.localRole) {
+    return user.localRole;
+  }
+
   const email = user.email.toLowerCase();
 
   const ownerEmail =

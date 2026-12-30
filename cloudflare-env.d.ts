@@ -10,6 +10,11 @@ declare namespace Cloudflare {
     OWNER_EMAIL?: string;
     ACCESS_ISSUER?: string;
     ACCESS_AUD?: string;
+    LOCAL_DEV_AUTH?: string;
+    LOCAL_DEV_AUTH_EMAIL?: string;
+    LOCAL_DEV_AUTH_ROLE?: string;
+    LOCAL_DEMO_CHECKOUT?: string;
+    IMAGE_CLEANUP_GRACE_DAYS?: string;
 
     // Payment configuration
     PAYMENTS?: string;

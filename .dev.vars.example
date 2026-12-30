@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local development. Never add credentials here.
+# The local identity is ignored by production builds and does not use headers.
+LOCAL_DEV_AUTH=true
+LOCAL_DEV_AUTH_EMAIL=owner@local.test
+LOCAL_DEV_AUTH_ROLE=Owner
+PAYMENTS=demo
+LOCAL_DEMO_CHECKOUT=true
+IMAGE_CLEANUP_GRACE_DAYS=7

@@ -43,11 +43,7 @@ export function Info({ name }: { name: string }) {
       "Delivery is limited to listed PIN codes within " +
         s.radius +
         " km. Distance is based on the shop’s delivery list.",
-      "Base fee ₹" +
-        s.fee +
-        " plus ₹" +
-        (s.rate || 0) +
-        " per km. " +
+      "Delivery charges depend on the selected PIN. " +
         (s.free ? "Free delivery from ₹" + s.free + " after discounts. " : "") +
         (s.eta || "Check with the shop for timing."),
     ],

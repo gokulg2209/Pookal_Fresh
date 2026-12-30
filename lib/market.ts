@@ -2,16 +2,26 @@ import { z } from "zod";
 const amount = z.number().int().min(0).max(100000);
 const photo = z
   .string()
-  .regex(/^\/(flower[0-7]\.webp|api\/image\?id=[a-f0-9-]{36})$/);
+  .regex(
+    /^\/(flower[0-7]\.webp|product-placeholder\.svg|api\/image\?id=[a-f0-9-]{36})$/,
+  );
 const name = z.string().trim().min(1).max(60);
 export const flower = z
   .object({
     id: z.string().regex(/^[a-z0-9-]{1,50}$/),
     name,
+    tamilName: z.string().trim().max(60).optional(),
     category: name,
+    categoryId: z
+      .string()
+      .regex(/^[a-z0-9-]{1,50}$/)
+      .optional(),
+    availability: z.enum(["regular", "preorder", "unavailable"]).optional(),
     image: photo,
     images: z.array(photo).max(4).optional(),
     description: z.string().max(500).optional(),
+    archived: z.boolean().optional(),
+    updatedAt: z.number().int().min(0).optional(),
     original: amount.optional(),
     low: amount.optional(),
     previous: amount.optional(),
@@ -24,8 +34,82 @@ export const flower = z
     visible: z.boolean(),
   })
   .refine((p) => p.min <= p.max, "Minimum exceeds maximum");
+export const category = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,50}$/),
+  name,
+  tamilName: z.string().trim().max(60).optional(),
+  slug: z.string().regex(/^[a-z0-9-]{1,80}$/),
+  image: photo.optional(),
+  displayOrder: z.number().int().min(0).max(10000),
+  visible: z.boolean(),
+  description: z.string().max(500).optional(),
+});
+export const catalogueDraft = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,50}$/),
+  name,
+  tamilName: z.string().trim().max(60).optional(),
+  categoryId: z.string().regex(/^[a-z0-9-]{1,50}$/),
+  category: name,
+  status: z.literal("draft"),
+  availability: z.enum(["regular", "preorder", "unavailable"]).optional(),
+  image: photo.optional(),
+});
+
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const weekdays = z.array(amount.max(6)).min(1).max(7);
+const schedule = z
+  .object({
+    enabled: z.boolean(),
+    same: z.boolean(),
+    next: z.boolean(),
+    future: z.boolean(),
+    days: amount.max(90),
+    preparation: amount,
+    cutoff: time,
+    weekdays,
+    blocked: z.array(z.string().date()).max(366),
+    slots: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            title: name,
+            start: time,
+            end: time,
+            enabled: z.boolean(),
+            weekdays,
+            capacity: amount.positive().optional(),
+          })
+          .refine((x) => x.start < x.end, "Slot must end after it starts"),
+      )
+      .max(50),
+  })
+  .refine(
+    (x) =>
+      new Set(x.slots.map((t) => t.id)).size === x.slots.length &&
+      (!x.enabled || x.slots.some((t) => t.enabled)),
+    "Use unique slots and enable at least one when scheduling",
+  );
 export const settings = z
   .object({
+    deliveryEnabled: z.boolean().optional(),
+    paused: z.boolean().optional(),
+    mode: z.enum(["legacy", "fixed", "distance"]).optional(),
+    ranges: z
+      .array(
+        z.object({
+          from: amount,
+          to: amount,
+          fee: amount,
+          enabled: z.boolean(),
+        }),
+      )
+      .max(100)
+      .optional(),
+    schedule: schedule.optional(),
+    minEnabled: z.boolean().optional(),
+    weightEnabled: z.boolean().optional(),
+    minWeight: amount.optional(),
     radius: amount.min(1),
     location: z.string().max(150).optional(),
     announcement: z.string().max(140).optional(),
@@ -45,11 +129,11 @@ export const settings = z
     rate: amount.optional(),
     start: z
       .string()
-      .regex(/^(|[0-2]\d:[0-5]\d)$/)
+      .regex(/^(|(?:[01]\d|2[0-3]):[0-5]\d)$/)
       .optional(),
     end: z
       .string()
-      .regex(/^(|[0-2]\d:[0-5]\d)$/)
+      .regex(/^(|(?:[01]\d|2[0-3]):[0-5]\d)$/)
       .optional(),
     coupon: z
       .string()
@@ -63,20 +147,50 @@ export const settings = z
     limit: amount.min(1),
     open: z.boolean(),
     zones: z
-      .array(z.object({ pin: z.string().regex(/^[1-9]\d{5}$/), km: amount }))
+      .array(
+        z.object({
+          pin: z.string().regex(/^[1-9]\d{5}$/),
+          km: amount,
+          enabled: z.boolean().optional(),
+          override: amount.optional(),
+        }),
+      )
       .min(1)
       .max(500),
   })
   .refine(
     (s) =>
-      s.min <= s.max &&
+      Boolean(s.start) === Boolean(s.end) &&
+      (!s.start || s.start !== s.end) &&
+      (!s.weightEnabled || (!!s.minWeight && s.minWeight <= s.limit)) &&
+      (s.minEnabled === false || s.min <= s.max) &&
       new Set(s.zones.map((x) => x.pin)).size === s.zones.length,
-    "Check totals and duplicate PIN codes",
-  );
+    "Check shop hours, totals, weight limits and duplicate PIN codes",
+  )
+  .refine((s) => {
+    const rows = (s.ranges || [])
+      .filter((r) => r.enabled)
+      .sort((a, b) => a.from - b.from);
+    return (
+      (s.ranges || []).every((r) => r.from < r.to) &&
+      (!rows.length
+        ? s.mode !== "distance"
+        : rows.every((r, i) => r.from === (rows[i - 1]?.to ?? 0)) &&
+          (s.mode !== "distance" || rows[rows.length - 1].to >= s.radius))
+    );
+  }, "Active ranges must meet without gaps or overlaps from zero and cover the radius in distance mode");
 export type Product = z.infer<typeof flower>;
+export type Category = z.infer<typeof category>;
+export type CatalogueDraft = z.infer<typeof catalogueDraft>;
 export type Config = z.infer<typeof settings>;
 export type Cart = Record<string, number>;
-export type Market = { products: Product[]; settings: Config; updated: number };
+export type Market = {
+  products: Product[];
+  settings: Config;
+  updated: number;
+  categories?: Category[];
+  catalogueDrafts?: CatalogueDraft[];
+};
 export const seed: Market = {
   updated: 0,
   settings: {
@@ -105,6 +219,16 @@ export const seed: Market = {
     "Purple orchid",
   ].map((name, i) => ({
     name,
+    tamilName: [
+      "ஆரஞ்சு சாமந்தி",
+      "மல்லிகை",
+      "நாட்டுரோஜா",
+      "மஞ்சள் செவ்வந்தி",
+      "தாமரை",
+      "கனகாம்பரம்",
+      "சம்பங்கி",
+      "ஆர்க்கிட்",
+    ][i],
     id: "f" + i,
     image: "/flower" + i + ".webp",
     category: [
@@ -129,11 +253,29 @@ export const address = z.object({
   name,
   email: z.union([z.literal(""), z.string().email()]).optional(),
   instructions: z.string().max(180).optional(),
-  phone: z.string().regex(/^[6-9]\d{9}$/),
+  phone: z
+    .string()
+    .max(20)
+    .transform((v) =>
+      v.replace(/[ ()-]/g, "").replace(/^(?:[+]?91|0)(?=[6-9]\d{9}$)/, ""),
+    )
+    .pipe(z.string().regex(/^[6-9]\d{9}$/)),
   address: z.string().trim().min(6).max(500),
   pin: z.string().regex(/^\d{6}$/),
 });
+const details = z.object({
+  house: name,
+  street: name,
+  locality: name,
+  city: name,
+  landmark: z.string().max(60).optional(),
+  business: z.string().max(60).optional(),
+  state: z.string().max(60).optional(),
+});
 export const checkout = address.extend({
+  form: details,
+  deliveryDate: z.string().date().optional(),
+  slotId: z.string().uuid().optional(),
   key: z.string().uuid(),
   coupon: z.string().max(18).optional(),
   method: z.enum(["Online", "COD"]).optional(),
@@ -144,50 +286,177 @@ export const checkout = address.extend({
 });
 export function delivery(s: Config, pin: string) {
   const area = s.zones.find((x) => x.pin === pin);
-  return area && area.km <= s.radius ? area : null;
+  return s.deliveryEnabled !== false &&
+    !s.paused &&
+    area &&
+    area.enabled !== false &&
+    area.km <= s.radius
+    ? area
+    : null;
 }
-export function quote(m: Market, cart: Cart, pin = "", coupon = "") {
+export function deliveryFee(s: Config, pin: string, net?: number) {
+  const zone = delivery(s, pin);
+  if (!zone) throw Error("Outside our delivery area or delivery paused.");
+  const fee =
+    s.mode === "distance"
+      ? s.ranges?.find(
+          (r) =>
+            r.enabled && (zone.km > r.from || r.from === 0) && zone.km <= r.to,
+        )?.fee
+      : s.fee + (s.mode === "fixed" ? 0 : zone.km * (s.rate || 0));
+  if (fee === undefined) throw Error("No delivery rate for this PIN.");
+  return s.free && net !== undefined && net >= s.free
+    ? 0
+    : (zone.override ?? fee);
+}
+export function requirements(s: Config, value: number, kg: number) {
+  return [
+    {
+      target: s.minEnabled === false ? 0 : s.min,
+      current: value,
+      unit: "value",
+    },
+    {
+      target: s.weightEnabled ? s.minWeight || 0 : 0,
+      current: kg,
+      unit: "weight",
+    },
+  ].filter((r) => r.target);
+}
+export function calendar(
+  s: Config,
+  at: number,
+  counts: Record<string, number> = {},
+) {
+  const c = s.schedule;
+  if (!c?.enabled) return [];
+  const local = new Date(at + 19800000);
+  return Array.from({ length: c.days + 1 }, (_, i) => {
+    const day = new Date(+local + i * 86400000),
+      date = day.toISOString().slice(0, 10),
+      weekday = day.getUTCDay();
+    const closed =
+      s.paused ||
+      s.deliveryEnabled === false ||
+      !(i === 0 ? c.same : i === 1 ? c.next : c.future) ||
+      !c.weekdays.includes(weekday) ||
+      c.blocked.includes(date);
+    const slots = c.slots
+      .filter((t) => t.enabled)
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .map((t) => {
+        const reason =
+          closed || !t.weekdays.includes(weekday)
+            ? "Unavailable"
+            : !i && local.toISOString().slice(11, 16) >= c.cutoff
+              ? "Cutoff passed"
+              : Date.parse(date + "T" + t.start + ":00+05:30") <=
+                  at + c.preparation * 60000
+                ? "Too soon"
+                : t.capacity && counts[date + t.id] >= t.capacity
+                  ? "Fully booked"
+                  : "";
+        return {
+          id: t.id,
+          label: t.title + " · " + t.start + "–" + t.end,
+          reason,
+        };
+      });
+    return {
+      date,
+      label: (i === 0 ? "Today · " : i === 1 ? "Tomorrow · " : "") + date,
+      slots,
+    };
+  });
+}
+export function quote(
+  m: Market,
+  cart: Cart,
+  pin = "",
+  coupon = "",
+  estimate = false,
+) {
   const lines = Object.entries(cart).map(([id, kg]) => {
-    const p = m.products.find((p) => p.id === id && p.visible);
+    const p = m.products.find((p) => p.id === id && p.visible && !p.archived);
     if (!p) throw Error("A flower is unavailable. Remove it from your bag.");
-    if (!Number.isInteger(kg) || kg < p.min || kg > Math.min(p.max, p.stock))
-      throw Error(p.name + ": check quantity and available stock.");
+    if (p.availability === "preorder")
+      throw Error(
+        p.name + ": pre-order items need an enquiry and cannot be checked out.",
+      );
+    if (p.availability === "unavailable")
+      throw Error(p.name + ": currently unavailable. Remove it from your bag.");
+    if (!Number.isInteger(kg) || kg < 1)
+      throw Error(p.name + ": enter a whole kilogram quantity.");
+    if (kg < p.min)
+      throw Error(p.name + ": minimum order is " + p.min + " kg.");
+    if (kg > p.max)
+      throw Error(p.name + ": maximum order is " + p.max + " kg.");
+    if (kg > p.stock)
+      throw Error(
+        p.stock
+          ? p.name + ": only " + p.stock + " kg available. Adjust your bag."
+          : p.name + ": currently out of stock. Remove it from your bag.",
+      );
     return { id, name: p.name, price: p.price, kg };
   });
   const total = lines.reduce((sum, l) => sum + l.price * l.kg, 0),
     s = m.settings;
-  const now = new Date(Date.now() + 19800000).toISOString().slice(11, 16);
-  if (
-    s.start &&
-    s.end &&
-    (s.start < s.end
-      ? now < s.start || now >= s.end
-      : now < s.start && now >= s.end)
-  )
-    throw Error("Orders open " + s.start + " – " + s.end + " IST.");
-  if (!s.open) throw Error("Orders are paused.");
-  if (!lines.length || total < s.min || total > s.max)
-    throw Error(
-      "Order value must be between " +
-        money(s.min) +
-        " and " +
-        money(s.max) +
-        ".",
-    );
-  if (lines.reduce((sum, l) => sum + l.kg, 0) > s.limit)
-    throw Error("Maximum " + s.limit + " kg per order.");
+  if (!estimate) {
+    const now = new Date(Date.now() + 19800000).toISOString().slice(11, 16);
+    if (
+      s.start &&
+      s.end &&
+      (s.start < s.end
+        ? now < s.start || now >= s.end
+        : now < s.start && now >= s.end)
+    )
+      throw Error("Orders open " + s.start + " – " + s.end + " IST.");
+    if (!s.open) throw Error("Orders are paused.");
+    if (!lines.length || total > s.max)
+      throw Error(
+        "Order value must be between " +
+          money(s.minEnabled === false ? 0 : s.min) +
+          " and " +
+          money(s.max) +
+          ".",
+      );
+    if (lines.reduce((sum, l) => sum + l.kg, 0) > s.limit)
+      throw Error("Maximum " + s.limit + " kg per order.");
+    for (const r of requirements(
+      s,
+      total,
+      lines.reduce((n, l) => n + l.kg, 0),
+    )) {
+      if (r.current < r.target)
+        throw Error(
+          r.unit === "value"
+            ? "Minimum order value is " + money(r.target) + "."
+            : "Minimum weight is " + r.target + " kg.",
+        );
+    }
+    if (s.paused || s.deliveryEnabled === false)
+      throw Error("Delivery is paused.");
+  }
   if (coupon && coupon !== s.coupon) throw Error("Coupon is invalid.");
   const discount = coupon ? Math.floor((total * (s.percent || 0)) / 100) : 0;
-  const fee =
-    s.free && total - discount >= s.free
+  const fee = pin
+    ? deliveryFee(s, pin, total - discount)
+    : estimate
       ? 0
-      : s.fee + (delivery(s, pin)?.km || 0) * (s.rate || 0);
+      : s.free && total - discount >= s.free
+        ? 0
+        : s.fee;
   return { total: total + fee - discount, fee, discount, lines };
 }
 export const stages = ["Paid", "Accepted", "Packed", "Dispatched", "Delivered"];
 export type Order = z.infer<typeof address> &
   ReturnType<typeof quote> & {
     id: string;
+    deliveryDate?: string;
+    slotId?: string;
+    slotLabel?: string;
+    coupon?: string;
+    business?: string;
     created: number;
     status: string;
     demo: boolean;
@@ -199,6 +468,12 @@ export type Order = z.infer<typeof address> &
     url?: string;
   };
 export type Data = Market & {
+  profile?:string;
+  refreshed?:number;
+  cursor?:number;
+  notices?:import("./dashboard").Notice[];
+  overview?:import("./dashboard").Overview;
+  calendar?: ReturnType<typeof calendar>;
   revision: number;
   role: string;
   demo: boolean;

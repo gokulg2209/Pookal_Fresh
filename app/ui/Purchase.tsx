@@ -1,9 +1,12 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useStore, Crumb, Pin, query, put, get } from "./Store";
 import {
   money,
   quote,
+  requirements,
+  address as guestAddress,
   delivery,
   type Cart,
   type Order,
@@ -12,6 +15,7 @@ import {
 } from "@/lib/market";
 import { api, Stepper } from "./shared";
 import { CheckCircle2, Trash2 } from "lucide-react";
+import { ProductImage } from "./ProductImage";
 function Progress({ step }: { step: number }) {
   return (
     <div className="progress">
@@ -26,6 +30,7 @@ function Progress({ step }: { step: number }) {
 function Empty({ message = "Your cart is empty." }: { message?: string }) {
   return (
     <div className="empty">
+      <img src="/favicon.svg" alt="" width="72" />
       <h3>{message}</h3>
       <a href="/shop" className="primary">
         Continue shopping
@@ -47,10 +52,16 @@ type Draft = {
   id: string;
   key: string;
   buy: string;
+  deliveryDate?: string;
+  slotId?: string;
+  slotLabel?: string;
   form: Record<string, string>;
 };
-function draft(): Draft | null {
-  return JSON.parse(sessionStorage.getItem("review") || "null");
+// Lives only in the active document during client navigation.
+let review: Draft | null = null;
+let editing: Record<string, string> | undefined;
+function draft() {
+  return review;
 }
 export function CartPage() {
   return <Basket />;
@@ -59,14 +70,48 @@ export function Checkout() {
   return <Basket checkout />;
 }
 function Basket({ checkout = false }: { checkout?: boolean }) {
-  const { d, cart, change, pin } = useStore(),
+  const router = useRouter();
+  const { d, cart, change, pin, setPin } = useStore(),
     s = d.settings,
     buy = checkout ? query("buy") : "",
     items = buy ? { [buy]: Number(query("kg")) } : cart;
   const [coupon, set] = useState(get("coupon", "")),
     [busy, working] = useState(false);
   const keys = Object.keys(items),
-    saved = draft()?.form;
+    saved =
+      editing || draft()?.form || get<Record<string, string>>("guest", {});
+  const [date, choose] = useState(review?.deliveryDate || ""),
+    [slotId, select] = useState(review?.slotId || ""),
+    [prices, accept] = useState(get<Record<string, number>>("prices", {})),
+    [save, opt] = useState(!!get("guest", null)),
+    [problem, report] = useState("");
+  const days = d.calendar || [],
+    first = days.find((day) => day.slots.some((t) => !t.reason)),
+    day = days.find((x) => x.date === date),
+    slot = day?.slots.find((t) => t.id === slotId && !t.reason);
+  const weight = Object.values(items).reduce((a, b) => a + b, 0);
+  useEffect(() => {
+    if (buy) return;
+    const missing = d.products.filter(
+      (p) => cart[p.id] && prices[p.id] == null,
+    );
+    if (!missing.length) return;
+    const next = {
+      ...prices,
+      ...Object.fromEntries(missing.map((p) => [p.id, p.price])),
+    };
+    put("prices", next);
+    accept(next);
+  }, [cart, d.products, buy, prices]);
+  const changes = d.products.filter(
+    (p) =>
+      !buy && items[p.id] && prices[p.id] != null && prices[p.id] !== p.price,
+  );
+  const subtotal = keys.reduce(
+    (v, id) =>
+      v + items[id] * (d.products.find((p) => p.id === id)?.price || 0),
+    0,
+  );
   if (!keys.length) return <Empty />;
   let bill: Bill | undefined,
     issue = "";
@@ -76,23 +121,49 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
     issue = (e as Error).message;
   }
   const area = delivery(s, pin);
+  const blocked =
+    !!issue ||
+    !!changes.length ||
+    busy ||
+    (checkout && (!area || (!!s.schedule?.enabled && !slot)));
+  if (!bill)
+    try {
+      bill = quote(d, items, area ? pin : "", coupon, true);
+    } catch {}
+  const autocomplete: Record<string, string> = {
+    name: "name",
+    business: "organization",
+    phone: "tel",
+    email: "email",
+    house: "address-line1",
+    street: "address-line2",
+    locality: "address-line3",
+    city: "address-level2",
+    state: "address-level1",
+  };
   return (
     <>
       <Crumb name={checkout ? "Checkout" : "Your cart"} />
       <h2>{checkout ? "Delivery details" : "Your cart"}</h2>
       <Progress step={checkout ? 1 : 0} />
       <form
-        className="columns"
+        className="columns purchase"
+        onInput={(e) => {
+          if (checkout)
+            editing = Object.fromEntries(
+              new FormData(e.currentTarget),
+            ) as Record<string, string>;
+        }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!bill) return;
+          if (!bill || blocked) return;
           put("coupon", coupon);
           if (!checkout) {
-            location.assign("/checkout");
+            router.push("/checkout");
             return;
           }
           if (!area) return;
-          working(true);
+
           const form = Object.fromEntries(
             new FormData(e.currentTarget),
           ) as Record<string, string>;
@@ -111,11 +182,27 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
           const address = [house, street, landmark, locality, city, state]
             .filter(Boolean)
             .join(", ");
+          const checked = guestAddress.safeParse({
+            name,
+            phone,
+            email,
+            address,
+            pin,
+            instructions,
+          });
+          if (!checked.success)
+            return report("Check " + checked.error.issues[0].path.join("."));
+          if (save) put("guest", { ...form, pin });
+          else localStorage.removeItem("guest");
+          working(true);
           const data: Draft = {
+            ...(slot
+              ? { slotId, deliveryDate: date, slotLabel: slot.label }
+              : {}),
             address,
             name,
             email,
-            phone,
+            phone: checked.data.phone,
             instructions,
             pin,
             cart: items,
@@ -127,8 +214,9 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
             key: crypto.randomUUID(),
             form,
           };
-          sessionStorage.setItem("review", JSON.stringify(data));
-          location.assign("/payment");
+          editing = undefined;
+          review = data;
+          router.push("/payment");
         }}
       >
         <section>
@@ -140,6 +228,7 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
               <div className="pair">
                 {Object.entries({
                   name: "Full name",
+                  business: "Business / shop (optional)",
                   phone: "Mobile number",
                   email: "Email (optional)",
                   house: "House / building",
@@ -147,26 +236,125 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
                   landmark: "Landmark (optional)",
                   locality: "Area",
                   city: "City",
-                  state: "State",
+                  state: "State (optional)",
                   instructions: "Instructions (optional)",
                 }).map(([k, v]) => (
                   <label key={k}>
                     {v}
                     <input
                       name={k}
+                      autoComplete={autocomplete[k] || "off"}
+                      onInput={(e) => e.currentTarget.setCustomValidity("")}
+                      onBlur={(e) => {
+                        const field = e.currentTarget;
+                        field.setCustomValidity(
+                          k === "phone" &&
+                            !guestAddress.shape.phone.safeParse(field.value)
+                              .success
+                            ? "Enter a 10-digit Indian mobile number starting with 6–9."
+                            : field.required && !field.value.trim()
+                              ? "Enter " + v
+                              : "",
+                        );
+                      }}
                       defaultValue={saved?.[k]}
                       required={!v.includes("optional")}
                       type={
                         k === "email" ? "email" : k === "phone" ? "tel" : "text"
                       }
-                      maxLength={k === "phone" ? 10 : 60}
-                      pattern={k === "phone" ? "[6-9][0-9]{9}" : undefined}
+                      maxLength={k === "phone" ? 20 : 60}
                     />
                   </label>
                 ))}
               </div>
               <Pin />
-              <a href="/cart">← Back to cart</a>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={save}
+                  onChange={(e) => {
+                    opt(e.target.checked);
+                    if (!e.target.checked) localStorage.removeItem("guest");
+                  }}
+                />{" "}
+                Save my details on this device
+              </label>
+              {get("guest", null) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.removeItem("guest");
+                    editing = undefined;
+                    review = null;
+                    setPin("");
+                    location.reload();
+                  }}
+                >
+                  Clear saved details
+                </button>
+              )}
+              {s.schedule?.enabled && (
+                <fieldset>
+                  <legend>Delivery schedule · IST</legend>
+                  <label>
+                    Delivery date
+                    <select
+                      value={date}
+                      onChange={(e) => {
+                        choose(e.target.value);
+                        select("");
+                      }}
+                    >
+                      <option value="">Choose a date</option>
+                      {days.map((x) => (
+                        <option
+                          key={x.date}
+                          value={x.date}
+                          disabled={!x.slots.some((t) => !t.reason)}
+                        >
+                          {x.label}{" "}
+                          {x.slots.some((t) => !t.reason)
+                            ? ""
+                            : x.slots.some((t) => t.reason === "Fully booked")
+                              ? "· Fully booked"
+                              : "· Unavailable"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!slot && (
+                    <p role="status">
+                      {first
+                        ? "Next available · " +
+                          first.label +
+                          " · " +
+                          first.slots.find((t) => !t.reason)?.label
+                        : "No available slots within the booking window. Dates are closed, too soon or full."}
+                    </p>
+                  )}
+                  {day?.slots.map((t) => (
+                    <label key={t.id}>
+                      <input
+                        type="radio"
+                        checked={slotId === t.id}
+                        disabled={!!t.reason}
+                        onChange={() => select(t.id)}
+                      />{" "}
+                      {t.label} {t.reason}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {problem && <p role="alert">{problem}</p>}
+              <a
+                href="/cart"
+                onClick={(e) => {
+                  e.preventDefault();
+                  router.push("/cart");
+                }}
+              >
+                ← Back to cart
+              </a>
             </>
           ) : (
             <>
@@ -174,16 +362,22 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
                 const p = d.products.find((p) => p.id === id);
                 return (
                   <div key={id} className="line">
-                    {p && <img src={p.image} alt="" />}
+                    {p && <ProductImage src={p.image} alt={p.name} />}
                     <div className="grow">
                       <b>{p?.name || "Unavailable"}</b>
+                      {p?.tamilName && <div lang="ta">{p.tamilName}</div>}
                       <p>{p && money(p.price) + " / kg"}</p>
                       {p && (
                         <Stepper
                           n={items[id]}
                           set={(v) => change(id, v)}
                           min={p.min}
-                          max={Math.min(p.max, p.stock)}
+                          label={p.name}
+                          max={Math.min(
+                            p.max,
+                            p.stock,
+                            s.limit - weight + items[id],
+                          )}
                         />
                       )}
                     </div>
@@ -200,7 +394,13 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
               })}
               <div className="row heading">
                 <a href="/shop">← Continue shopping</a>
-                <button type="button" onClick={() => change("", 0)}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    confirm("Clear all products from your cart?") &&
+                    change("", 0)
+                  }
+                >
                   Clear cart
                 </button>
               </div>
@@ -210,10 +410,46 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
         </section>
         <aside className="box">
           <h3>Order summary</h3>
-          <p>
-            {keys.length} {keys.length === 1 ? "product" : "products"} ·{" "}
-            {Object.values(items).reduce((a, b) => a + b, 0)} kg
-          </p>
+          {requirements(s, subtotal, weight).map((r) => {
+            const gap = r.target - r.current;
+            const format = (n: number) =>
+              r.unit === "value" ? money(n) : n + " kg";
+            return (
+              <label key={r.unit}>
+                {gap > 0
+                  ? "Add " +
+                    format(gap) +
+                    " more to reach the minimum order " +
+                    r.unit
+                  : "Minimum " + format(r.target) + " reached"}
+                <progress max={r.target} value={r.current} />
+              </label>
+            );
+          })}
+          {!!changes.length && (
+            <div role="alert">
+              {changes.map((p) => (
+                <p key={p.id}>
+                  {p.name} changed from {money(prices[p.id])} to{" "}
+                  {money(p.price)} / kg
+                </p>
+              ))}
+              <button
+                type="button"
+                className="add"
+                onClick={() => {
+                  const next = {
+                    ...prices,
+                    ...Object.fromEntries(changes.map((p) => [p.id, p.price])),
+                  };
+                  put("prices", next);
+                  accept(next);
+                }}
+              >
+                Accept revised prices
+              </button>
+            </div>
+          )}
           <label>
             Coupon (optional)
             <input
@@ -222,16 +458,29 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
               onChange={(e) => set(e.target.value.toUpperCase().trim())}
             />
           </label>
-          {bill ? <Totals o={bill} /> : <p className="warn">{issue}</p>}
-          {!area && s.rate ? (
-            <small>Enter a serviceable PIN to include distance fees.</small>
-          ) : null}
-          <button
-            type="submit"
-            className="primary full"
-            disabled={busy || !bill || (checkout && !area)}
-          >
-            {checkout ? "Continue to payment" : "Proceed to checkout"} →
+          {issue && (
+            <p role="alert" className="warn">
+              {issue}
+            </p>
+          )}
+          {bill && (
+            <details open>
+              <summary>Bill details</summary>
+              <OrderSummary
+                o={bill}
+                unknown={!area}
+                estimate={!!issue}
+                coupon={coupon}
+              />
+            </details>
+          )}
+          <button type="submit" className="primary full" disabled={blocked}>
+            {busy
+              ? "Processing…"
+              : checkout
+                ? "Continue to payment"
+                : "Proceed to checkout"}{" "}
+            →
           </button>
         </aside>
       </form>
@@ -239,9 +488,23 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
   );
 }
 type Bill = Pick<Order, "lines" | "total" | "fee" | "discount">;
-export function Totals({ o }: { o: Bill }) {
+export function OrderSummary({
+  o,
+  unknown,
+  estimate,
+  coupon,
+}: {
+  o: Bill;
+  unknown?: boolean;
+  estimate?: boolean;
+  coupon?: string;
+}) {
   return (
     <div className="totals">
+      <p>
+        {o.lines.length} {o.lines.length === 1 ? "product" : "products"} ·{" "}
+        {o.lines.reduce((v, l) => v + l.kg, 0)} kg
+      </p>
       {o.lines.map((l) => (
         <p className="row" key={l.id}>
           {l.name} × {l.kg} kg<b>{money(l.price * l.kg)}</b>
@@ -251,18 +514,22 @@ export function Totals({ o }: { o: Bill }) {
         Subtotal<b>{money(o.total - o.fee + (o.discount || 0))}</b>
       </p>
       <p className="row">
-        Discount<b>−{money(o.discount || 0)}</b>
+        Discount {coupon}
+        <b>−{money(o.discount || 0)}</b>
       </p>
       <p className="row">
-        Delivery<b>{money(o.fee)}</b>
+        Delivery<b>{unknown ? "Enter PIN" : money(o.fee)}</b>
       </p>
       <div className="row">
-        <strong>Total</strong>
-        <strong>{money(o.total)}</strong>
+        <strong>
+          {unknown ? "Before delivery" : estimate ? "Estimated total" : "Total"}
+        </strong>
+        <strong>{money(unknown ? o.total - o.fee : o.total)}</strong>
       </div>
     </div>
   );
 }
+export const Totals = OrderSummary;
 function remember(o: Order, x: Draft) {
   put("receipt-" + o.id, x.key);
   put(
@@ -272,14 +539,19 @@ function remember(o: Order, x: Draft) {
       30,
     ),
   );
-  if (!x.buy) put("bag", {});
+  if (!x.buy && JSON.stringify(get("bag", {})) === JSON.stringify(x.cart)) {
+    put("bag", {});
+    put("prices", {});
+  }
   put("coupon", "");
-  sessionStorage.removeItem("review");
+  editing = undefined;
+  review = null;
 }
 const fetchOrder = (id: string, action = "track") =>
   api<Order>({ action, id, key: get("receipt-" + id, "") });
 export function Payment() {
-  const { d } = useStore(),
+  const router = useRouter();
+  const { d, cart } = useStore(),
     id = query("id"),
     x = id ? null : draft(),
     [method, pick] = useState("Online"),
@@ -315,11 +587,33 @@ export function Payment() {
   let bill: Bill;
   try {
     bill = pending || quote(d, x!.cart, x!.pin, x!.coupon);
-  } catch {
-    return <a href={edit}>Review updated availability →</a>;
+  } catch (e) {
+    return (
+      <>
+        <p role="alert">{(e as Error).message}</p>
+        <a
+          href={edit}
+          onClick={(event) => {
+            event.preventDefault();
+            router.push(edit);
+          }}
+        >
+          Review updated availability →
+        </a>
+      </>
+    );
   }
-  const changed = x && (x.total !== bill.total || x.revision !== d.revision);
+  const changed =
+    x &&
+    (x.total !== bill.total ||
+      x.revision !== d.revision ||
+      (!x.buy && JSON.stringify(cart) !== JSON.stringify(x.cart)) ||
+      (s.schedule?.enabled &&
+        !d.calendar
+          ?.find((day) => day.date === x.deliveryDate)
+          ?.slots.some((t) => t.id === x.slotId && !t.reason)));
   async function submit() {
+    if (busy) return;
     work(true);
     try {
       const o =
@@ -350,15 +644,22 @@ export function Payment() {
       <Crumb name="Payment" />
       <h2>Review and pay</h2>
       <Progress step={2} />
-      <section className="columns">
+      <section className="columns purchase">
         <div>
           <h3>Deliver to</h3>
           <p>
-            {(x || pending)?.name}
+            {(x || pending)?.name} · {(x || pending)?.phone} {x?.form.business}
+            <br />
+            {(x || pending)?.deliveryDate} {(x || pending)?.slotLabel}{" "}
+            {(x || pending)?.instructions}
             <br />
             {(x || pending)?.address} · {(x || pending)?.pin}
           </p>
-          {x && <a href={edit}>Edit delivery details</a>}
+          {x && (
+            <button onClick={() => router.push(edit)}>
+              Edit delivery details
+            </button>
+          )}
           <h3>Payment method</h3>
           <label>
             <input
@@ -390,10 +691,12 @@ export function Payment() {
         </div>
         <aside className="box">
           <h3>Order summary</h3>
-          <Totals o={bill} />
+          <OrderSummary o={bill} coupon={x?.coupon || pending?.coupon} />
           <p>Stock hold · {s.hold || 10} minutes</p>
           {changed ? (
-            <a href={edit}>Review updated prices and availability →</a>
+            <button onClick={() => router.push(edit)}>
+              Review updated prices, cart and delivery availability →
+            </button>
           ) : (
             <button className="primary full" onClick={submit} disabled={busy}>
               {busy
@@ -407,7 +710,8 @@ export function Payment() {
           )}
           {msg && (
             <p className="warn">
-              {msg} <a href={edit}>Review checkout</a>
+              {msg}{" "}
+              <button onClick={() => router.push(edit)}>Review checkout</button>
             </p>
           )}
         </aside>
@@ -436,7 +740,10 @@ export function Orders() {
         <h2>My orders</h2>
         <a href="/track-order">Track order →</a>
       </div>
-      <p>Recent purchases on this device</p>
+      <p>
+        Recent purchases on this device · Guest history requires the access keys
+        stored here.
+      </p>
       {msg}
       {!list ? (
         "Checking orders…"
@@ -555,7 +862,9 @@ export function OrderDetails() {
           <p>
             {o.name} · {o.address} {o.pin}
           </p>
-          <p>{o.eta}</p>
+          <p>
+            {o.deliveryDate} {o.slotLabel} {o.eta}
+          </p>
           {o.status === "Cancelled" ? (
             <p>Order cancelled. No stock is held.</p>
           ) : (
@@ -581,7 +890,7 @@ export function OrderDetails() {
         </div>
         <aside className="box">
           <h3>{o.demo ? "Test order" : "Order summary"}</h3>
-          <Totals o={o} />
+          <OrderSummary o={o} coupon={o.coupon} />
           <p>
             {cod && o.status !== "Delivered"
               ? "Pay on delivery"

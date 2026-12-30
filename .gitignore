@@ -19,6 +19,9 @@ next-env.d.ts
 
 # Test output
 /coverage/
+/playwright-report/
+/test-results/
+/artifacts/screenshots/
 
 # Package-manager logs
 npm-debug.log*
@@ -29,6 +32,7 @@ yarn-error.log*
 # Local environment and keys
 .env*
 .dev.vars*
+!.dev.vars.example
 *.pem
 
 # Checkout-local tool state
