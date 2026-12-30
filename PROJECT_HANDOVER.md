@@ -1,6 +1,6 @@
 # Pookal Project Handover
 
-Updated 2026-12-30 after Phase 4E.2 local UI work. Production database migration state has not been checked remotely.
+Updated 2026-12-30 after Phase 5B.1 local branding and business-information work. Production database migration state has not been checked remotely.
 
 ## Project overview
 
@@ -34,7 +34,7 @@ Payment-provider integration is owned by another developer. Preserve the current
 9. **Phase 4C — guest checkout:** Shared cart and delivery quoting, optional schedules, minimums and capacity protection. See [PHASE_4C.md](PHASE_4C.md).
 10. **Phase 4D — admin dashboard and navigation:** Permission-aware desktop and mobile navigation, scoped light and dark themes, server-calculated revenue and order metrics, period reports, stock alerts, operational refresh and foreground order notices. See [PHASE_4D.md](PHASE_4D.md).
 
-Phase 4E.1 backend and Phase 4E.2 admin UI work are implemented locally. Migrations 0006 and 0007 are present and were applied only to local D1 during Phase 4E.1. Phase 4E.3 browser, visual, screenshot, and deploy dry-run validation remain. No production resources were accessed or changed; this handover is not deployment approval.
+Phase 4E completed locally, including backend, admin UI, browser/visual regression, screenshots, and a Wrangler dry-run check. Migrations 0006 and 0007 were applied only to local D1; production migration and scheduled-trigger configuration remain unverified. Phase 5B.1 official branding and business information are documented in [PHASE_5B.md](PHASE_5B.md). No production resource was accessed or changed.
 
 ## Important files
 
@@ -146,6 +146,8 @@ Cloudflare Access OTP/JWT verification remains the production admin authenticati
 
 ## Latest verification and screenshots
 
+Phase 5B.1 local verification: `npm run typecheck` passed; `npm test` passed **62/62**; focused Phase 5B.1 Playwright passed **6/6**; `git diff --check` passed. Ten reviewed screenshots are in `artifacts/screenshots/phase-5b1/desktop/` (7) and `artifacts/screenshots/phase-5b1/mobile/` (3). No migration, deployment, remote trigger, payment integration, production D1, or production R2 operation was performed. See [PHASE_5B.md](PHASE_5B.md).
+
 Phase 4E completed locally on 2026-12-30. Final verification: 58 Node tests passed, 23 Playwright browser tests passed, 13 visual tests passed, typecheck passed, deploy check passed in Wrangler dry-run mode, and `git diff --check` passed. Phase 4E desktop/mobile screenshots (37 files) are under `artifacts/screenshots/phase-4e/desktop/` and `artifacts/screenshots/phase-4e/mobile/`. E2E uses a disposable project copy and local D1/R2 emulators; do not copy its fixtures into regular local or production data. Full details and outstanding release requirements are in [PHASE_4E.md](PHASE_4E.md).
 
 Historical results from Phase 4B.2:
@@ -177,7 +179,8 @@ Named captures include homepage, shop, fragrant flower category, product details
 
 ## Pending phases
 
-- **Phase 4E:** Complete locally through 4E.3: scheduled-price backend, product/inventory administration UI, price/stock history, product/draft workflows, browser and visual regression, screenshot review, and deploy dry-run validation. Migrations 0006/0007 are local only; production migration status and production scheduled trigger remain unverified/unconfigured. No production resource was accessed. See `PHASE_4E.md`.
+- **Phase 5B.2:** Not started. Phase 5B.1 scope and verification are in `PHASE_5B.md`.
+- **Phase 4E production follow-up:** Migrations 0006/0007 and scheduled pricing trigger have not been reviewed or configured in production; this needs separate authorization and a production readiness plan.
 - **Phase 4F (proposed):** Excel/CSV inventory management.
 - **Phase 5:** Production readiness and security review.
 - **Phase 6:** Approved production migration and deployment.

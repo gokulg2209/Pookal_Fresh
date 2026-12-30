@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  businessInformationSchema,
+  defaultBusinessInformation,
+} from "@/lib/business";
 const amount = z.number().int().min(0).max(100000);
 const photo = z
   .string()
@@ -107,6 +111,7 @@ export const settings = z
       .max(100)
       .optional(),
     schedule: schedule.optional(),
+    businessInfo: businessInformationSchema.default({}),
     minEnabled: z.boolean().optional(),
     weightEnabled: z.boolean().optional(),
     minWeight: amount.optional(),
@@ -200,6 +205,7 @@ export const seed: Market = {
     max: 50000,
     limit: 50,
     open: true,
+    businessInfo: defaultBusinessInformation,
     zones: [
       { pin: "600001", km: 5 },
       { pin: "600017", km: 12 },

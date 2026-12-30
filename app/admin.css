@@ -181,6 +181,14 @@
   width: 29px;
   height: 29px;
 }
+.desk .brand .brand-logo {
+  width: 128px;
+  height: auto;
+}
+.desk .brand { width: fit-content; padding: 6px; border-radius: 10px; background: #faf8f3; }
+.desk .brand .brand-mark { display: none; }
+.desk.mini .desk-side .brand .brand-logo { display: none; }
+.desk.mini .desk-side .brand .brand-mark { display: block; width: 34px; height: 34px; }
 .desk :is(.desk-side, .desk-drawer) small {
   color: #a6c9bb;
   text-transform: uppercase;
@@ -1090,4 +1098,40 @@
   .desk .desk-actions button {
     margin-left: 0;
   }
+}
+
+.business-settings {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+}
+.business-settings > p { margin: 0; color: var(--muted); }
+.business-settings-zone { color: var(--muted); font-size: 12px; }
+.business-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.business-settings-grid label { display: grid; min-width: 0; gap: 6px; font-size: 13px; font-weight: 650; }
+.business-settings-grid small,
+.business-working-days legend small { color: var(--muted); font-weight: 450; }
+.business-settings-grid input,
+.business-settings-grid textarea { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; }
+.business-settings-grid textarea { resize: vertical; }
+.business-address-field { grid-column: 1 / -1; }
+.business-working-days { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; }
+.business-working-days legend { padding: 0 5px; font-size: 13px; font-weight: 700; }
+.business-working-days label,
+.business-whatsapp-toggle { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; font-size: 13px; }
+.business-working-days input,
+.business-whatsapp-toggle input { width: 18px; height: 18px; accent-color: var(--forest); }
+.business-settings-conflict { display: grid; gap: 9px; padding: 14px; border: 1px solid #e9b84a; border-radius: 10px; background: color-mix(in srgb, #f5a623 12%, var(--card)); }
+.business-settings-conflict p { margin: 0; line-height: 1.5; }
+.business-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 12px; z-index: 4; padding: 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--card); box-shadow: 0 8px 24px #172d2420; }
+.business-settings-actions button { min-height: 44px; }
+.business-settings-actions [role="status"] { margin-left: auto; color: var(--muted); font-size: 12px; }
+.business-settings-error { margin: 0; color: var(--danger); }
+.desk[data-theme="dark"] .business-settings-conflict { color: var(--ink); }
+.desk[data-theme="dark"] .business-settings-actions { box-shadow: 0 8px 24px #0008; }
+.desk.mini .desk-side .brand { min-height: 46px; margin: 0 auto 6px; padding: 6px; }
+@media (max-width: 670px) {
+  .business-settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .business-address-field { grid-column: auto; }
+  .business-settings-actions { bottom: calc(68px + env(safe-area-inset-bottom)); }
 }

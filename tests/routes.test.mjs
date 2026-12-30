@@ -53,7 +53,7 @@ test("customer navigation and support destinations have App Router pages", () =>
   const store = readFileSync("app/ui/Store.tsx", "utf8");
   for (const path of ["/", "/shop", "/categories", "/about", "/contact", "/cart", "/orders"])
     assert.ok(store.includes(`"${path}"`), `customer navigation references ${path}`);
-  assert.ok(store.includes('href={"/" + slug(n)}'));
+  assert.ok(store.includes('href={`/categories/${item.slug}`}'));
 });
 test("storefront keeps local search, mobile shopping navigation, and catalogue-backed home sections", () => {
   const store = readFileSync("app/ui/Store.tsx", "utf8");

@@ -491,6 +491,70 @@ test("scheduled pricing conflicts with manual edits, can be edited or cancelled,
   assert.equal((await send({action:"schedule-prices",effectiveDate:"2033-01-01",effectiveTime:"09:00",schedules:[{productId:product.id,price:product.price+10}]})).status,403);
 });
 
+test("public business information persists with Owner authorization and catalogue revision protection", async () => {
+  globalThis.actor = null;
+  const before = await read();
+  assert.equal(before.settings.businessInfo.displayName, "Pookal");
+  assert.equal(before.settings.businessInfo.primaryPhone, "919712564759");
+  assert.equal(before.settings.businessInfo.email, "");
+  assert.deepEqual(before.settings.businessInfo.workingDays, []);
+
+  sqlite.prepare("INSERT OR REPLACE INTO staff VALUES(?,?)").run("business-manager@example.test", "Manager");
+  globalThis.actor = { email: "business-manager@example.test" };
+  assert.equal((await send({
+    action: "business-info",
+    businessInfo: before.settings.businessInfo,
+    revision: before.revision,
+  })).status, 403);
+
+  globalThis.actor = { email: "aharsha7na@gmail.com" };
+  assert.equal((await send({
+    action: "business-info",
+    businessInfo: { ...before.settings.businessInfo, primaryPhone: "12" },
+    revision: before.revision,
+  })).status, 400);
+
+  const update = {
+    ...before.settings.businessInfo,
+    displayName: "Pookal",
+    primaryPhone: "+91 97125 64759",
+    whatsappNumber: "919712564759",
+    email: "",
+    workingDays: [],
+    openingTime: "08:00",
+    closingTime: "20:00",
+  };
+  assert.equal((await send({
+    action: "business-info",
+    businessInfo: update,
+    revision: before.revision,
+  })).status, 200);
+  const after = await read();
+  assert.equal(after.settings.businessInfo.primaryPhone, "919712564759");
+  assert.equal(after.settings.businessInfo.whatsappNumber, "919712564759");
+  assert.equal(after.settings.open, before.settings.open);
+  assert.equal(after.settings.start, before.settings.start);
+  assert.equal(after.settings.end, before.settings.end);
+  assert.equal((await send({
+    action: "business-info",
+    businessInfo: update,
+    revision: before.revision,
+  })).status, 409);
+  const storedRow = sqlite.prepare("SELECT body FROM catalog WHERE id=1").get();
+  const storedCatalog = JSON.parse(storedRow.body);
+  storedCatalog.settings.contact = "private-admin-address@example.test";
+  storedCatalog.settings.instagram = "unconfirmed_account";
+  sqlite.prepare("UPDATE catalog SET body=? WHERE id=1").run(JSON.stringify(storedCatalog));
+  globalThis.actor = null;
+  const publicResponse = await GET(new Request(origin + "/api/market"));
+  const publicData = await publicResponse.json();
+  assert.equal(publicData.settings.businessInfo.primaryPhone, "919712564759");
+  assert.equal(publicData.settings.businessInfo.email, "");
+  assert.equal("contact" in publicData.settings, false);
+  assert.equal("instagram" in publicData.settings, false);
+  assert.equal("whatsapp" in publicData.settings, false);
+});
+
 test("bulk stock adjustment is atomic, idempotent, revision checked, and permission controlled", async () => {
   globalThis.actor={email:"aharsha7na@gmail.com"};
   let d=await read(); const product=d.products.find((item)=>item.id==="f2"); const original=product.stock; const batchId=crypto.randomUUID();

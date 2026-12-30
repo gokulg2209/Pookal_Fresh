@@ -13,6 +13,7 @@ async function audit(detail: string) {
     .bind(Date.now(), (await getStaffIdentity())?.email || "Guest", detail);
 }
 import { z } from "zod";
+import { businessInformationSchema } from "@/lib/business";
 import { db, role, trusted } from "@/lib/access";
 import { isDemo, payment } from "@/lib/zoho";
 import {
@@ -49,6 +50,36 @@ async function read() {
       .first<{ body: string; revision: number }>();
   }
   const m = JSON.parse(row!.body) as Market;
+  const previousSettings = m.settings as Market["settings"] & {
+    businessInfo?: unknown;
+  };
+  const previousBusinessInfo = previousSettings.businessInfo;
+  const legacyLocation = previousSettings.location?.trim();
+  const legacyContact = previousSettings.contact?.trim();
+  const legacyContactDigits = legacyContact?.replace(/\D/g, "");
+  const legacyWhatsapp = previousSettings.whatsapp?.trim();
+  const legacyWhatsappDigits = legacyWhatsapp?.replace(/\D/g, "");
+  m.settings = {
+    ...previousSettings,
+    businessInfo: businessInformationSchema.parse({
+      ...(previousBusinessInfo && typeof previousBusinessInfo === "object"
+        ? previousBusinessInfo
+        : {}),
+      ...(!previousBusinessInfo && legacyLocation && legacyLocation.length >= 8
+        ? { address: legacyLocation }
+        : {}),
+      ...(!previousBusinessInfo &&
+      legacyContactDigits &&
+      (/^\d{10}$/.test(legacyContactDigits) || /^[1-9]\d{11,14}$/.test(legacyContactDigits))
+        ? { primaryPhone: legacyContactDigits }
+        : {}),
+      ...(!previousBusinessInfo &&
+      legacyWhatsappDigits &&
+      (/^\d{10}$/.test(legacyWhatsappDigits) || /^[1-9]\d{11,14}$/.test(legacyWhatsappDigits))
+        ? { whatsappNumber: legacyWhatsappDigits }
+        : {}),
+    }),
+  };
   if (
     isDemo() &&
     !m.updated &&
@@ -475,8 +506,16 @@ export async function GET(req: Request) {
         )
         .bind(Number(isDemo()))
         .all<{ item: string; sold: number }>();
+  const publicSettings = { ...m.settings };
+  if (!who) {
+    delete publicSettings.contact;
+    delete publicSettings.whatsapp;
+    delete publicSettings.instagram;
+    delete publicSettings.location;
+  }
   return json({
     ...m,
+    settings: publicSettings,
     calendar: desk && view ? [] : await options(m),
     revision,
     profile,
@@ -1027,6 +1066,10 @@ export async function POST(req: Request) {
       product.archived = request.archived;
       product.updatedAt = Date.now();
       note = `${request.archived ? "Archived" : "Restored"} product ${product.name}`;
+    } else if (action === "business-info") {
+      if (who !== "Owner") return fail("Owner access required", 403);
+      m.settings.businessInfo = businessInformationSchema.parse(input.businessInfo);
+      note = "Updated public business information";
     } else if (action === "settings" && ["Owner", "Manager"].includes(who)) {
       const config = settings.parse(input.settings);
       if (

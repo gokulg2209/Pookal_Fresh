@@ -9,6 +9,11 @@ import { DailyInventory } from "./DailyInventory";
 import { ImageField } from "./ImageField";
 import { ProductImage } from "./ProductImage";
 import { summary as catalogueSummary } from "@/lib/dashboard";
+import {
+  businessInformationSchema,
+  formatTelephone,
+  type BusinessInformation,
+} from "@/lib/business";
 export function useSave() {
   const { reload, d, notify } = useStore(),
     [busy, work] = useState(false);
@@ -456,9 +461,6 @@ const groups: Record<string, Partial<Record<keyof Config, string>>> = {
   },
   settings: {
     announcement: "Announcement",
-    contact: "Support email or phone",
-    whatsapp: "WhatsApp with country code (digits)",
-    instagram: "Instagram username",
   },
   coupons: { coupon: "Active code (blank disables)", percent: "Discount %" },
 };
@@ -468,10 +470,13 @@ export function Settings({ page }: { page: string }) {
     [s, set] = useState(d.settings),
     [revision] = useState(d.revision),
     [error, report] = useState("");
-  if (!busy && revision !== d.revision)
+  const stale = !busy && revision !== d.revision;
+  if (stale && page !== "settings")
     return <a href={location.href}>Settings changed. Reload before editing.</a>;
   return (
-    <form
+    <>
+    {stale && <p role="alert">Shop settings changed while this page was open. Reload before editing those settings. Business information remains available below and keeps its own revision protection.</p>}
+    {!stale && <form
       className="box"
       onSubmit={(e) => {
         e.preventDefault();
@@ -529,9 +534,6 @@ export function Settings({ page }: { page: string }) {
                 "location",
                 "eta",
                 "announcement",
-                "contact",
-                "whatsapp",
-                "instagram",
               ].includes(k)
             ? "text"
             : "number";
@@ -586,6 +588,115 @@ export function Settings({ page }: { page: string }) {
         Cancel
       </button>
       {error && <p role="alert">{error}</p>}
+    </form>}
+    {page === "settings" && <BusinessInformationSettings />}
+    </>
+  );
+}
+
+function BusinessInformationSettings() {
+  const { d, reload, notify } = useStore();
+  const [draft, setDraft] = useState<BusinessInformation>(d.settings.businessInfo);
+  const [additional, setAdditional] = useState(d.settings.businessInfo.additionalPhones.map(formatTelephone).join("\n"));
+  const [baseRevision, setBaseRevision] = useState(d.revision);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const baseline = useRef({ draft: JSON.stringify(draft), additional });
+  const dirty = JSON.stringify(draft) !== baseline.current.draft || additional !== baseline.current.additional;
+  const stale = baseRevision !== d.revision;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const guardLink = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest("a[href]");
+      if (!link || link.getAttribute("href")?.startsWith("#")) return;
+      if (!window.confirm("Discard unsaved business information?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", guardLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", guardLink, true);
+    };
+  }, [dirty]);
+
+  function update<K extends keyof BusinessInformation>(key: K, value: BusinessInformation[K]) {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setError("");
+  }
+
+  function useLatest() {
+    setDraft(d.settings.businessInfo);
+    const nextAdditional = d.settings.businessInfo.additionalPhones.map(formatTelephone).join("\n");
+    setAdditional(nextAdditional);
+    baseline.current = { draft: JSON.stringify(d.settings.businessInfo), additional: nextAdditional };
+    setBaseRevision(d.revision);
+    setError("");
+  }
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || stale) return;
+    const additionalPhones = additional.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
+    const checked = businessInformationSchema.safeParse({ ...draft, additionalPhones });
+    if (!checked.success) {
+      setError(checked.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" · "));
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api({ action: "business-info", businessInfo: checked.data, revision: baseRevision });
+      baseline.current = { draft: JSON.stringify(checked.data), additional: checked.data.additionalPhones.map(formatTelephone).join("\n") };
+      setDraft(checked.data);
+      setAdditional(checked.data.additionalPhones.map(formatTelephone).join("\n"));
+      setBaseRevision(baseRevision + 1);
+      await reload();
+      notify("Business information saved");
+    } catch (cause) {
+      setError((cause as Error).message || "Could not save business information.");
+      try { await reload(); } catch { /* Keep the proposed values visible while offline. */ }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (d.role !== "Owner")
+    return <section className="box business-settings"><h3>Business information</h3><p>Only an Owner can edit public business contact details.</p></section>;
+
+  return (
+    <form className="box business-settings" onSubmit={save}>
+      <div className="row"><h3>Business information</h3><span className="business-settings-zone">Display hours use IST and do not control ordering.</span></div>
+      <p>These confirmed details appear on the customer contact page and footer. Leave email and working days blank until confirmed.</p>
+      {stale && <section className="business-settings-conflict" role="alert">
+        <strong>Business information changed in another session.</strong>
+        <p>Your draft is preserved. Latest saved primary contact: {formatTelephone(d.settings.businessInfo.primaryPhone)}. Latest saved address: {d.settings.businessInfo.address}</p>
+        <div className="row"><button type="button" onClick={useLatest}>Use latest saved details</button><button type="button" onClick={() => { setBaseRevision(d.revision); setError("Draft is now based on the latest revision. Review it and save to reapply these business details."); }}>Reapply my draft to latest revision</button></div>
+      </section>}
+      <div className="business-settings-grid">
+        <label>Business display name<input value={draft.displayName} onChange={(event) => update("displayName", event.target.value)} maxLength={80} autoComplete="organization" required /></label>
+        <label>Primary contact number<input type="tel" inputMode="tel" autoComplete="tel" value={formatTelephone(draft.primaryPhone)} onChange={(event) => update("primaryPhone", event.target.value as BusinessInformation["primaryPhone"])} /></label>
+        <label>WhatsApp number<input type="tel" inputMode="tel" value={formatTelephone(draft.whatsappNumber)} onChange={(event) => update("whatsappNumber", event.target.value as BusinessInformation["whatsappNumber"])} /></label>
+        <label>Additional contact numbers <small>One per line</small><textarea value={additional} onChange={(event) => setAdditional(event.target.value)} rows={3} autoComplete="tel" /></label>
+        <label className="business-address-field">Business address<textarea value={draft.address} onChange={(event) => update("address", event.target.value)} rows={4} autoComplete="street-address" required /></label>
+        <label>Google Maps URL<input type="url" inputMode="url" value={draft.mapsUrl} onChange={(event) => update("mapsUrl", event.target.value)} placeholder="https://maps.app.goo.gl/..." required /></label>
+        <label>Business email <small>Optional · pending confirmation</small><input type="email" autoComplete="email" value={draft.email} onChange={(event) => update("email", event.target.value)} placeholder="Leave blank until confirmed" /></label>
+        <label>Opening time (IST)<input type="time" value={draft.openingTime} onChange={(event) => update("openingTime", event.target.value)} required /></label>
+        <label>Closing time (IST)<input type="time" value={draft.closingTime} onChange={(event) => update("closingTime", event.target.value)} required /></label>
+      </div>
+      <fieldset className="business-working-days"><legend>Working days <small>Leave blank until confirmed</small></legend>{[[1,"Monday"],[2,"Tuesday"],[3,"Wednesday"],[4,"Thursday"],[5,"Friday"],[6,"Saturday"],[0,"Sunday"]].map(([day,label]) => <label key={day}><input type="checkbox" checked={draft.workingDays.includes(Number(day))} onChange={(event) => update("workingDays", event.target.checked ? [...draft.workingDays, Number(day)] : draft.workingDays.filter((value) => value !== Number(day)))} />{label}</label>)}</fieldset>
+      <label className="business-whatsapp-toggle"><input type="checkbox" checked={draft.whatsappVisible} onChange={(event) => update("whatsappVisible", event.target.checked)} /> Show direct WhatsApp link beside the primary number</label>
+      {error && <p role="alert" className="business-settings-error">{error}</p>}
+      <div className="business-settings-actions"><button className="primary" disabled={busy || stale || !dirty}>{busy ? "Saving…" : "Save business information"}</button><button type="button" disabled={busy || !dirty} onClick={useLatest}>Cancel changes</button><span role="status">{dirty ? "Unsaved changes" : "Saved"}</span></div>
     </form>
   );
 }

@@ -33,6 +33,13 @@ import {
 } from "lucide-react";
 import { productMatches, productAvailability, availablePurchaseMaximum } from "@/lib/product";
 import { ProductImage } from "./ProductImage";
+import { WhatsAppIcon } from "./BrandIcons";
+import {
+  formatBusinessTime,
+  formatTelephone,
+  telephoneHref,
+  whatsappHref,
+} from "@/lib/business";
 export function get<T>(key: string, base: T): T {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null") ?? base;
@@ -57,6 +64,53 @@ type State = {
 };
 const Context = createContext<State | null>(null);
 export const useStore = () => useContext(Context)!;
+function LoadingVisual({ animate }: { animate: boolean }) {
+  const [playing, setPlaying] = useState(false);
+  const video = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    setPlaying(false);
+    if (!animate) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches) return;
+    try {
+      if (sessionStorage.getItem("pookal-loader-played") === "true") return;
+      sessionStorage.setItem("pookal-loader-played", "true");
+    } catch {
+      // The in-memory guard still prevents replay during this mounted session.
+    }
+    setPlaying(true);
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setPlaying(false);
+    };
+    motion.addEventListener("change", onMotionChange);
+    return () => motion.removeEventListener("change", onMotionChange);
+  }, [animate]);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setTimeout(() => setPlaying(false), 4000);
+    const player = video.current;
+    const attempt = player?.play();
+    attempt?.catch(() => setPlaying(false));
+    return () => window.clearTimeout(timer);
+  }, [playing]);
+  return playing ? (
+    <video
+      ref={video}
+      autoPlay
+      muted
+      playsInline
+      preload="metadata"
+      poster="/pookal-mark.webp"
+      aria-hidden="true"
+      onEnded={() => setPlaying(false)}
+      onError={() => setPlaying(false)}
+    >
+      <source src="/loaderp.mp4" type="video/mp4" />
+    </video>
+  ) : (
+    <img className="store-loader-static" src="/pookal-mark.webp" alt="" />
+  );
+}
 export function Store({ children }: { children: React.ReactNode }) {
   const path = usePathname(),
     desk = path.startsWith("/admin");
@@ -232,6 +286,7 @@ export function Store({ children }: { children: React.ReactNode }) {
             : "light";
       }}
       role={failed ? "alert" : "status"}
+      aria-label={!failed ? (desk ? "Loading admin" : "Loading flower catalogue") : undefined}
     >
       {failed ? (
         <div className="store-load-error">
@@ -246,14 +301,16 @@ export function Store({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       ) : (
-        <div
-          className="store-skeleton"
-          aria-label={desk ? "Loading admin" : "Loading flower catalogue"}
-        >
-          <div />
-          <div />
-          <div />
-          <div />
+        <div className="store-loading-content">
+          <div className="store-loader-visual" aria-hidden="true">
+            <LoadingVisual animate={!desk && !path.startsWith("/order") && !["/cart", "/checkout", "/payment"].includes(path)} />
+          </div>
+          <div className="store-skeleton" aria-hidden="true">
+            <div />
+            <div />
+            <div />
+            <div />
+          </div>
         </div>
       )}
     </div>
@@ -306,9 +363,9 @@ export function Store({ children }: { children: React.ReactNode }) {
 }
 export function Logo() {
   return (
-    <a className="brand" href="/">
-      <img width="42" src="/favicon.svg" alt="" />
-      Pookal
+    <a className="brand" href="/" aria-label="Pookal home">
+      <img className="brand-logo" width="128" height="35" src="/pookal-logo-compact.webp" alt="Pookal" />
+      <img className="brand-mark" width="36" height="36" src="/pookal-mark.webp" alt="" aria-hidden="true" />
     </a>
   );
 }
@@ -487,70 +544,53 @@ function FloatingCart() {
   return <aside className="floating-cart" aria-label="Cart summary"><div className="floating-cart-summary"><strong>{entries.length} {entries.length === 1 ? "item" : "items"}</strong><span>{weight} kg</span><b>{money(subtotal)}</b>{needsReview && <small>Check availability</small>}{!d.settings.open && <small>Ordering paused</small>}</div><a href="/cart">View cart <span aria-hidden="true">→</span></a></aside>;
 }
 export function Contact() {
-  const s = useStore().d.settings;
+  const info = useStore().d.settings.businessInfo;
+  const workingDays = info.workingDays.length
+    ? info.workingDays.map((day) => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]).join(", ")
+    : "";
   return (
-    <div className="stack">
-      {s.location && <span>{s.location}</span>}
-      {s.contact && <span>{s.contact}</span>}
-      {s.whatsapp && <a href={"https://wa.me/" + s.whatsapp}>WhatsApp ↗</a>}
-      {s.instagram && (
-        <a href={"https://instagram.com/" + s.instagram}>Instagram ↗</a>
-      )}
-      {!s.contact && !s.whatsapp && !s.instagram && (
-        <span>Contact details pending</span>
-      )}
+    <div className="stack footer-contact-list">
+      <address>{info.address}</address>
+      <div className="footer-primary-contact">
+        <a href={telephoneHref(info.primaryPhone)}>{formatTelephone(info.primaryPhone)}</a>
+        {info.whatsappVisible && <a className="footer-whatsapp" href={whatsappHref(info.whatsappNumber)} aria-label={`Open WhatsApp conversation with ${info.displayName}`} target="_blank" rel="noreferrer"><WhatsAppIcon size={17} /> WhatsApp</a>}
+      </div>
+      {info.additionalPhones.map((phone) => <a key={phone} href={telephoneHref(phone)}>{formatTelephone(phone)}</a>)}
+      <span>Business hours: {formatBusinessTime(info.openingTime)} – {formatBusinessTime(info.closingTime)} IST</span>
+      {workingDays && <span>Working days: {workingDays}</span>}
+      {info.email && <a href={`mailto:${info.email}`}>{info.email}</a>}
+      <a className="footer-directions" href={info.mapsUrl} target="_blank" rel="noreferrer">Google Maps directions ↗</a>
     </div>
   );
 }
 function Footer() {
   const { d } = useStore();
+  const quickLinks = [["Home", "/"], ["Shop", "/shop"], ["Categories", "/categories"], ["About Us", "/about"], ["Contact Us", "/contact"], ["My Orders", "/orders"], ["FAQ", "/faq"]];
+  const policyLinks = [["Privacy Policy", "/privacy-policy"], ["Terms and Conditions", "/terms"], ["Shipping Policy", "/shipping-policy"], ["Refund Policy", "/refund-policy"]];
   return (
     <footer className="store-footer">
       <div className="wrap foot footer-grid">
         <div>
           <Logo />
           <p>
-            Fresh flowers by the kilo for florists, events and everyday rituals.
+            Fresh wholesale flowers from Koyambedu, Chennai. Explore daily flower prices and availability with Pookal.
           </p>
+        </div>
+        <div>
+          <b>Quick links</b>
+          {quickLinks.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+        </div>
+        <div>
+          <b>Customer information</b>
+          {policyLinks.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+        </div>
+        <div>
+          <b>Visit and contact</b>
           <Contact />
-        </div>
-        <div>
-          <b>Explore</b>
-          {[["Shop", "/shop"], ["Categories", "/categories"], ["About Pookal", "/about"], ["Contact us", "/contact"]].map(([n, u]) => (
-            <a key={u} href={u}>
-              {n}
-            </a>
-          ))}
-        </div>
-        <div>
-          <b>Flowers</b>
-          {categories(d)
-            .slice(0, 5)
-            .map((item) => (
-              <a key={item.id} href={"/categories/" + item.slug}>
-                {item.name}
-              </a>
-            ))}
-        </div>
-        <div>
-          <b>Support</b>
-          {[
-            "Track order",
-            "FAQ",
-            "Privacy policy",
-            "Terms",
-            "Shipping policy",
-            "Refund policy",
-          ].map((n) => (
-            <a key={n} href={"/" + slug(n)}>
-              {n}
-            </a>
-          ))}
         </div>
       </div>
       <div className="wrap copyright">
-        © {new Date().getFullYear()} Pookal{" "}
-        {d.demo ? " · Sample catalogue and test checkout" : ""}
+        © {new Date().getFullYear()} {d.settings.businessInfo.displayName}. All rights reserved.{d.demo ? " · Sample catalogue and test checkout" : ""}
       </div>
     </footer>
   );
