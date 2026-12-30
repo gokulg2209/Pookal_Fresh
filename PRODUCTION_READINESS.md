@@ -1,0 +1,152 @@
+# Phase 6A production readiness
+
+## Release decision
+
+**Public catalogue with ordering paused — conditional hold.** Local tests support a preview. Clear the Critical items before public traffic. Keep saved ordering off, keep local flags absent and retain the independent deployed demo checkout block. The current demo setting labels the catalogue and delivery zones as samples. A public preview needs explicit approval of those labels. For a customer-facing catalogue without demo labels, review the display mode separately. Never switch on a live payment mode just to change copy.
+
+**Real purchases — blocked.** Clear both Critical and High items and obtain separate approval. No live authentication, infrastructure, recovery, gateway, load or device checks were performed. This document records local evidence and a future operator procedure only.
+
+## Critical — before launch
+
+- [ ] Confirm Worker `pookal`, `DB` → `pookal-db`, private `BUCKET` → `pookal-images`, DNS, certificates, routing and Cloudflare Access against the approved account. Local `wrangler.jsonc` declares the expected names, three custom domains and disabled workers.dev. No remote state was read. Check alternate preview origins too.
+- [ ] Confirm Access protects the whole admin hostname including API requests. Verify issuer, audience, signing keys, authorized identities and existing staff roster. Confirm a recovery Owner. The configured owner can bootstrap only when staff is empty. Check Access, Worker and proxy log retention and redaction before customer traffic.
+- [ ] Back up D1 and R2, rehearse recovery, verify migrations and provision a valid revisioned catalogue row with id 1. Production builds now refuse to seed a missing row and skip legacy demo expansion. Existing sample rows are **not** automatically removed. Validate visibility, delivery messaging, approved contacts and policies before publishing.
+- [ ] Confirm orders are paused server-side on every public origin including direct checkout, simulation and COD. Saved ordering must stay disabled independently of the payment mode. Verify public responses contain no customer records, staff, audit rows, private contacts or drafts.
+
+## High — before accepting orders
+
+- [ ] Payment developer to complete and independently validate sandbox/live separation, persisted integer rupee totals and provider units, server verification, signed webhook retries and replay protection, stable idempotency, failed/abandoned payments and late settlement after stock release. Reconcile amount, currency, order and provider reference. Define refunds, escalation and a recovery owner. See [payment handover](PAYMENT_DEVELOPER_HANDOVER.md). Existing adapter and mocked tests do not establish live readiness.
+- [ ] Verify expiry under low traffic. Market reads process up to five expired pending holds per request. Reconciliation errors leave holds for review. The scheduled handler runs price activation only. Ensure a monitored expiry and settlement procedure exists even without visitors.
+- [ ] Before live scheduling, verify the reviewed build against an isolated copy of the target schema and drain overdue work. Phase 6A.1 fixed the reproduced revision race locally. Each call selects up to 100 due entries by default. Three unsuccessful attempts leave work pending for a later call. Check for a backlog before sales. A thrown reconciliation error returns 503.
+- [ ] Confirm product limits, commercial values, PIN coverage, slots, staff workflows and guest access from physical phones. Verify real order history and reporting exclude demo records. The general staff list is capped at 500 recent orders and does not filter by mode. Keep sample orders out of production.
+
+## Medium — recommended improvements
+
+- Measure actual request duration, D1 rows read/written, failures, CPU and R2 transfer with a representative isolated dataset. At 50–150 simultaneously visible storefronts, 30-second polling alone implies roughly 100–300 requests per minute. Registered or occasional visitors do not imply that concurrency. Popularity aggregates order lines on each public read. Scheduled calendars group orders by date and slot. Dashboard lifetime totals scan matching orders. Profile these before considering rollups. Keep quotes, availability, reservations and access checks fresh.
+- Review stored legacy contact fields and free-text notes. Avoid personal data in audit reasons. Application source logging found a generic pending-order warning with no payload. Platform request logs and unhandled infrastructure errors need separate verification. Keep tokens, request bodies, headers and guest keys out of diagnostics. Test offline recovery, storage clearing, mobile keyboard, gallery/HEIC and Safari behavior.
+- Confirm image URL policy. The bucket is private but image GET serves a known UUID. Avoid uploading confidential photos. Confirm retired image retention and order references before any separately approved cleanup.
+
+## Low — optional follow-up
+
+- Measure first-visit transfer on slower phones before considering smaller alternate media or additional code splitting. Review installed packages against imports and build output before removal. No package, media or framework changes were needed. Update stale migration references in developer instructions during the next maintenance pass.
+
+## Local controls and changes
+
+- `vite.config.ts` binds development to loopback. Normal emulator state lives under ignored `.wrangler`. Playwright copies the project without private environment files, generates a disposable config and local demo identities, and uses isolated D1/R2 on 127.0.0.1:5174. Never copy its synthetic orders or catalogue into business storage.
+- `lib/identity.ts` gates local identity on Vite DEV, explicit opt-in, valid email and allowlisted role. Production uses Cloudflare Access JWT verification with RS256, issuer, audience, expiry, email and subject. `worker/index.ts` strips Access assertions outside the admin hostname. `lib/access.ts` resolves staff roles from D1. Same-origin JSON checks protect market writes except the separate signed webhook. Image uploads require same origin and Owner or Manager. Cleanup is Owner-only.
+- Owner manages staff, archive and business details. Manager keeps permitted products, images, pricing, reports, orders and operational settings. Inventory can edit permitted stock and prices. Orders can handle orders. Public reads filter unpublished products and categories, remove drafts and return empty staff, event and order lists. Tracking checks the device key sent in the request body or an authorized staff action. An order ID alone grants no receipt. Keep the device private because clearing storage loses guest access.
+- `app/api/market/route.ts` now strips legacy contact fields on every storefront read, guards Owner-only details on general settings writes and preserves business details when older forms omit them. A regression assertion covers the Manager boundary. Unexpected market read failures return a generic retryable 503. `app/ui/shared.tsx` handles non-JSON responses without showing parser output.
+- `app/ui/Store.tsx` bounds market fetches at 30 seconds (20 for dashboard), preserves prior data after refresh failure and offers retry. Existing focus/visibility refresh, request coalescing and sequence checks remain. Storefront responses omit the changing staff clock so unchanged data can skip state updates. Dashboard refresh stays visible-only with 30-second polling and backoff up to four minutes. Historical analytics reload on range, day, order signature, retry or explicit refresh.
+- Initial content appears when data arrives. The 931,784-byte loader is session gated, capped at four seconds and skipped on sensitive routes. Product images use lazy loading, asynchronous decoding and placeholder fallback. Empty grids collapse. Uploads validate type, size and dimensions with retry feedback. Stock conflicts preserve proposals for review. Checkout rechecks revision, stock, availability, prices, PIN and slot capacity. Order ID and guest key protect retries. A timeout does not prove a write failed. Refresh and reconcile before resubmitting.
+- Local build measured 16 client JS files totaling 666,223 bytes, 193,557 bytes summed with local gzip. Largest raw files were index 212,977, framework 190,152, Admin 123,726 and Store 92,215 bytes. These are emitted assets across routes. Actual first-load transfer depends on route and cache. Wrangler reported 1,150.68 KiB Worker upload and 317.50 KiB gzip in dry-run mode.
+
+## Environment inventory
+
+| Setting | Required disposition |
+| --- | --- |
+| LOCAL_DEV_AUTH, LOCAL_DEV_AUTH_EMAIL, LOCAL_DEV_AUTH_ROLE, LOCAL_DEMO_CHECKOUT | Development only. Omit from deployment. Demo checkout also needs explicit opt-in, demo mode and loopback hostname. |
+| POOKAL_E2E, POOKAL_E2E_CONFIG, POOKAL_E2E_STATE | Disposable test runner only |
+| ACCESS_ISSUER, ACCESS_AUD, OWNER_EMAIL | Verify against the Access application and approved bootstrap identity. Never use login details as public contact information. |
+| PAYMENTS | Checked-in value is demo. Current adapter selects live mode only for `zoho`. Preserve demo restrictions pending separate approval. |
+| IMAGE_CLEANUP_GRACE_DAYS | Review retention window with backup and cleanup policy |
+| ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN, ZOHO_ACCOUNT_ID, ZOHO_WEBHOOK_SECRET | Current adapter inputs only. Payment developer must confirm applicability and provision securely per environment. Keep credentials server-only and out of example files. |
+
+The tracked environment examples use placeholders or local development defaults. Replaced a non-example Owner address in `.env.example`. Git ignore checks cover private env files, Wrangler state, dependencies, build and browser output. No tracked private env/key file or match in a limited tracked-file credential-pattern check. This does not attest to Git history or external secrets. Treat checked-in Worker identity settings as configuration requiring operator review. No production config was changed.
+
+## D1 migration manifest
+
+Apply only missing migrations in numeric order after separate approval. Check the actual migration ledger and schema together. Stop on drift or partially applied SQL. Repository instructions referring only through 0005 predate scheduled pricing.
+
+| Order | Expected result |
+| --- | --- |
+| 0000 | catalog keyed by id with revision and JSON body, orders keyed by id with created and JSON body, staff keyed by email |
+| 0001 | orders indexes by_date and expired_holds (partial pending index) |
+| 0002 | events audit table keyed by id |
+| 0003 | inventory_history with inventory_history_by_at and inventory_history_by_product_at |
+| 0004 | product_images with product_images_cleanup, R2 object references and eligibility times |
+| 0005 | cleanup_locked column and product_images_cleanup_revision trigger advancing catalogue revision on lock acquisition |
+| 0006 | product_price_history with product_price_history_by_product_at and product_price_history_by_at |
+| 0007 | price_schedules with price_schedules_due, price_schedules_product and unique partial price_schedules_one_pending_product_time |
+
+No new migration for 6A. Keep JSON fields for older orders, absent Tamil labels and legacy settings. Never infer historical prices or recreate guest keys. Preserve stable product/category IDs, draft IDs, revisions, snapshots, holds, delivery dates, slot IDs, audit history, staff, schedule timestamps, cleanup locks and R2 keys. Reservations decrement available kg and write movements alongside the order and revision. Slot occupancy counts non-cancelled orders for date and slot. Cancellation/expiry releases capacity via order state and restores stock with a guarded write. Recheck after recovery.
+
+## Business approval checklist
+
+- [ ] Confirm all seven categories and photographs for Fragrant Flowers, Samanthi, Roses, Lotus, Leaves, Decorative Flowers and Decoration Items. Reconcile the 69 source entries against saved drafts and published records. Verify Tamil names and preorder restrictions. Keep eight samples f0–f7 out of public results without deleting history.
+- [ ] Review six source-versus-seed candidate pairs from the local name matcher. Jasmine / Jasmine buds, Crossandra / Crossandra, Pink Lotus / Pink lotus, Rose / Country rose, Rose / White tuberose and Orchid / Purple orchid. Substring matches can be false positives. Do not merge automatically.
+- [ ] Check each product's approved photo, integer rupee selling price, available kg, whole-kg minimum and maximum, low-stock and availability settings. Publish only by authorized decision.
+- [ ] Approve PIN list, temporary exclusions, distances, radius, fixed or distance rates, overrides, free threshold after discount, coupons, delivery slots and holidays. Verify merchandise minimum before discounts and fees, minimum and maximum weight, maximum amount, hold duration and COD choice.
+- [ ] Verify the four published phones, direct WhatsApp destination, location and saved hours against the confirmed seven-day schedule. Leave business email blank until confirmed. Approve complete privacy, terms, shipping, cancellation and refund content. Confirm payment sign-off separately.
+
+## Phase 6A.2 business configuration
+
+- **Business information.** New defaults show Monday through Sunday, 8 AM to 8 PM IST. Owner edits remain independent of order acceptance and delivery slots. Explicit saved hours and weekday selections, including a previously saved empty list, remain unchanged. Review these in Shop settings.
+- **Product limits.** New products and draft completion start at 1 kg and use available stock. In catalogue JSON, `max: null` follows stock. A positive numeric maximum retains the lower of stock and that cap. Independent cart weight, subtotal and availability rules still apply. For example, 25 kg becomes 10 kg after a 15 kg reduction and zero blocks new purchases. Checkout rechecks quantities and the revision before reserving stock. No saved bag is silently resized.
+- **Existing records.** The eight sample products f0–f7 retain numeric caps. Any existing business product with a numeric maximum or a different minimum needs separate approval to change. Review each in the product editor and select Available stock where authorized. The 69 source drafts remain unpublished. Supply actual prices, stock, low-stock settings and photographs before explicit publication. Authorized staff manage replenishment and pricing. No daily reset, generated price or new schedule. Existing order holds, releases and deliberately entered schedules continue to operate.
+- **Cart settings.** Fresh seed configurations use a disabled monetary minimum and zero threshold. Legacy settings without a switch continue to apply their saved minimum. In particular, older sample configurations may have a ₹100 minimum. Review the switch before launch. The client has not approved a monetary threshold.
+- **Images.** Owner and Manager can upload, replace or remove images on product and category forms. Save to apply. The existing R2 ledger, reference checks, delayed cleanup and fallbacks remain in use. Supply accurate photos for all seven categories and each product.
+- **Delivery.** Configure only approved Chennai PINs in Delivery settings. The explicit list determines coverage. There is no city geocoder or automatic 600-prefix approval. Verify distances, radius, enabled flags, distance bands and overrides. An absent area or missing base rate fails closed even when a free threshold would apply. Sample PINs and charges are local fixtures only. Do not copy them to production.
+- **Policies.** Cancellation eligibility, deadlines, refund conditions, method and timing still need approved wording. Existing routes remain available with contact guidance. No blanket refusal of refunds was added.
+
+No migration or existing database rewrite is needed. Keep ordering paused pending the release gates above. No live settings or records were inspected.
+
+Local validation passed typecheck and 72 automated tests with zero skips. The competing orders test confirmed one successful last-stock reservation and one stale revision rejection. Wrangler exited in dry-run mode. Eight distinct focused Chromium tests passed across runs on disposable D1/R2. The first run passed seven and exposed an image test racing the editor redirect. One rerun timed out during startup before executing tests. With a temporary 240-second startup allowance, the image and contact checks passed and the updated Owner check caught an obsolete weekday instruction and misplaced email placeholder. The final wording correction passed the Owner test alone. No browser cases were skipped. The temporary override was removed. No full browser or screenshot suite was run.
+
+## Phase 6B.1 local release preparation
+
+**Reference only. These remote operations require separate authorization.** The resource names and commands below come from local configuration. Account ownership, live bindings, deployed code, GitHub deployment hooks, backup coverage and migration state remain unverified. Check Cloudflare Builds branch rules and other repository integrations before any push. No local GitHub Actions workflow establishes whether a push deploys.
+
+### Backup commands for a future authorized operator
+
+Use Git Bash in the project root. Authenticate separately, verify the target account and freeze writes including scheduled work. Set `BACKUP_DIR` to a new, private, encrypted directory outside the repository. The D1 export includes private order data. Never commit it. The project has no full-bucket backup script. The R2 commands below require a separately installed AWS CLI, an approved read-only R2 profile and the verified S3 endpoint in `R2_ENDPOINT`. They copy object bodies and list metadata. Preserve custom and HTTP metadata separately where needed.
+
+```bash
+npx --no-install wrangler d1 export pookal-db --remote --config wrangler.jsonc --output "${BACKUP_DIR:?}/pookal-db.sql"
+aws --profile pookal-r2-backup --endpoint-url "${R2_ENDPOINT:?}" s3api list-objects-v2 --bucket pookal-images --output json > "${BACKUP_DIR:?}/objects.json"
+aws --profile pookal-r2-backup --endpoint-url "${R2_ENDPOINT:?}" s3 sync s3://pookal-images/ "${BACKUP_DIR:?}/objects/" --only-show-errors
+```
+
+The profile name is an operator setup example. For an individual known object, the installed Wrangler also supports `npx --no-install wrangler r2 object get "pookal-images/${OBJECT_KEY:?}" --remote --config wrangler.jsonc --file "${BACKUP_DIR:?}/object-copy"`. Verify a fresh destination, key inventory, checksums and an isolated restore before proceeding.
+
+### Migration and deployment commands
+
+1. After backup verification, use `npm run db:remote:list` and review the ledger and schema. The script expands to `wrangler d1 migrations list DB --remote --config wrangler.jsonc`.
+2. Only after approval of the exact pending set, use `npm run db:remote:migrate` once. It expands to `wrangler d1 migrations apply DB --remote --config wrangler.jsonc`. Repeat the list check and inspect schema drift. Migrations 0000–0007 create no initial business catalogue row.
+3. Stop for catalogue provisioning and Access verification. After release approval, `npm run deploy` runs `npm run build && wrangler deploy`. This is a real deployment. The separate dry run is `npm run deploy:check`. Neither provisions catalogue data.
+
+### Catalogue provisioning gate
+
+**No production-safe catalogue import command exists.** The catalogue script explicitly uses local D1 and needs an existing row. Never repurpose local seed SQL, local emulator data or browser fixtures. Production refuses automatic initialization. An in-memory review of the existing planning and merge helpers on an empty product list produced seven categories, 69 drafts, zero products and zero further draft additions on a second pass.
+
+Prepare and independently review a separate provisioning operation before release. For a new database, validate approved settings with ordering off, delivery disabled and no sample coverage. The current settings schema requires at least one zone, so obtain genuine approved PIN and distance data and approved fee settings before initialization. Use a guarded insert for catalogue id 1 only if absent, with initial revision 0, updated timestamp and empty products. Build the categories and hidden draft list from `data/business-catalogue.mjs` using `planCatalogueImport` and `mergeCatalogueImport`. Category definitions are visible by default. Confirm desired category visibility separately.
+
+For an existing row, plan against the actual snapshot, review duplicates and sample IDs, preserve prior records and apply additions only with a matching revision and exactly one changed row. Stop on conflicts. Verify stable IDs, category links, private draft visibility, absence of sample listings and no generated commercial values. Require a second dry plan with no additions. Publication remains a separate staff decision.
+
+## Future operator checklist
+
+1. Record release revision, previous Worker version, bindings, routes, Access policy, trigger state and secret version references. Agree on restoration point, acceptable downtime and who can authorize recovery. Keep writes and cleanup paused during the snapshot. Reconcile in-flight holds and payment events.
+2. Take a dated, access-controlled D1 export and record a recoverable database point where available. Capture R2 object inventory and verified independent copies including metadata. Encrypt backups and restrict access. Restore into isolated resources first. Compare counts, catalogue revision and body, recent order totals, stock movements, schedules, staff, image ledger and sampled object checksums. Never restore a local seed over business data.
+3. After authorization, verify the target account and bindings, apply outstanding migrations through 0007, validate indexes and trigger, and check the catalogue row before routing traffic. Configure Access first. Release the reviewed Worker with ordering paused. Verify www redirects to apex, public admin redirects to the admin hostname and the protected admin root loads the dashboard.
+4. Verify allowed and denied roles, guest receipt isolation, public response fields, category visibility, images, mobile navigation, retry behavior and blocked checkout. Inspect sanitized error rates, Worker CPU and D1 usage. Keep real orders off until business and payment gates pass.
+5. After schedule sign-off, separately configure a UTC Worker cron such as `* * * * *` for minute precision. The existing scheduled handler uses epoch time. Input and display are Asia/Kolkata. Request-time reconciliation is a fallback. Verify overdue processing, exactly one history entry, unchanged stock and conflict reporting. No trigger was configured here.
+6. For rollback, pause ordering and scheduled mutations, preserve current evidence and take another snapshot. Restore the prior compatible Worker and matching settings. Keep compatible additive schema. For damaged data, restore to an isolated target, reconcile all later orders, payments, slot holds and stock movements, restore matching R2 references and verify before cutover. Never blindly rewind a live order database. Repeat the smoke checks before reopening.
+
+## Phase 6A.1 scheduled pricing
+
+An isolated fixture committed a stock change between the catalogue read and activation batch. The previous implementation accepted the competing revision as evidence of its own write. The regression failed with the original ₹100 still present instead of ₹120.
+
+`lib/scheduled-pricing.ts` now reads the earliest pending schedule for each due product alongside the current catalogue. A guarded history insert checks the revision, pending state, schedule version, effective time, prices, product, reason and predecessor order. Its fresh history ID authorizes the remaining writes only inside that atomic D1 batch. Completion also requires the expected catalogue revision after the write. A skipped update violates the existing non-null status constraint and rolls back the batch. Conflict and failure audits share a transaction with their status changes.
+
+Each stale attempt reloads current data. Manual price mismatches become conflicts. Edited or cancelled schedules cannot run from a stale snapshot. Pending predecessors block later changes for that product during contention. Database exceptions roll back and propagate for later retry. Invalid catalogue JSON records a failure for review. No migration or trigger configuration change.
+
+Typecheck passed. All 68 automated tests passed with no skips. Six new deterministic SQLite tests exercise stock and unrelated settings preservation, same-clock activators, overdue ordering, manual conflicts, schedule edits and cancellation, retry exhaustion, skipped writes and audit rollback. They compare the stored order including price and delivery slot after activation. All three focused Playwright tests in inventory-management.spec.ts passed on isolated local resources, including IST creation, editing and cancellation. Wrangler exited in dry-run mode.
+
+A separate in-memory Miniflare Worker check ran two simultaneous activators with an intervening stock write on local D1. Starting at revision 1, it finished at revision 3 with ₹120, 10 kg, completed status, one price history row and one audit. The standalone host binding stalled during fixture setup and was stopped. The Worker binding completed successfully. Git whitespace checks passed. No production validation or release was performed.
+
+## Phase 6A local validation record
+
+- `npm run typecheck` passed. The Phase 6B.1 checkpoint includes `allowImportingTsExtensions` with `noEmit` and bundler resolution for the existing explicit `./business.ts` import in `lib/market.ts`.
+- `npm test` passed 62 of 62 with no failures or skips. In-memory SQLite fixtures and mocked bindings exercised roles, development identity exclusion, signed event checks, device receipt keys, product creation/editing, inventory and price history, scheduled pricing, stale writes, reservation/release, capacity, image lifecycle and business settings. These cover the existing tested paths and do not prove all race conditions.
+- `npm run test:e2e -- --global-timeout=900000` ran once on disposable D1/R2 with 32 passed, 2 failed, 0 skipped in 6.3 minutes. Admin hit a cold-start heading timeout while still loading. Inventory reopened the product editor before archive navigation completed. The admin test now verifies the redirected dashboard before moving on. Inventory waits for the archive redirect and customer shop rendering before asserting absence. All content assertions remain.
+- Targeted rerun of admin.spec.ts and inventory.spec.ts with a 100-second per-test and 420-second global limit passed both in 1.8 minutes. All 34 distinct cases passed across runs. No subsequent full run or separate visual suite. Browser coverage includes separate customer/admin sessions, local R2 replacement and fallback, guest checkout, tracking, mobile and desktop layouts.
+- `npm run deploy:check` completed with Wrangler reporting `--dry-run: exiting now`. No live payment, deploy, push, production access, remote migrations or trigger configuration. `git diff --check` passed with line-ending notices.

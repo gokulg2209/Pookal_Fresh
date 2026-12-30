@@ -33,11 +33,12 @@ export const flower = z
     created: amount.or(z.number().int()).optional(),
     price: amount.min(1),
     stock: amount,
-    min: amount.min(1),
-    max: amount.min(1),
+    min: amount.min(1).default(1),
+    // Null follows available stock. Existing numeric caps remain explicit.
+    max: amount.min(1).nullable(),
     visible: z.boolean(),
   })
-  .refine((p) => p.min <= p.max, "Minimum exceeds maximum");
+  .refine((p) => p.max === null || p.min <= p.max, "Minimum exceeds maximum");
 export const category = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,50}$/),
   name,
@@ -201,7 +202,8 @@ export const seed: Market = {
   settings: {
     radius: 40,
     fee: 60,
-    min: 100,
+    min: 0,
+    minEnabled: false,
     max: 50000,
     limit: 50,
     open: true,
@@ -290,30 +292,35 @@ export const checkout = address.extend({
   id: z.string().uuid(),
   revision: z.number().int(),
 });
-export function delivery(s: Config, pin: string) {
-  const area = s.zones.find((x) => x.pin === pin);
-  return s.deliveryEnabled !== false &&
-    !s.paused &&
-    area &&
-    area.enabled !== false &&
-    area.km <= s.radius
-    ? area
-    : null;
-}
-export function deliveryFee(s: Config, pin: string, net?: number) {
-  const zone = delivery(s, pin);
-  if (!zone) throw Error("Outside our delivery area or delivery paused.");
+// Coverage is the shop's explicit list of approved Chennai PINs, never a prefix.
+function deliveryQuote(s: Config, pin: string) {
+  const zone = s.zones?.find((x) => x.pin === pin);
+  if (!zone || !/^[1-9]\d{5}$/.test(pin) || s.deliveryEnabled === false ||
+      s.paused || zone.enabled === false || !Number.isInteger(zone.km) ||
+      zone.km < 0 || !Number.isInteger(s.radius) || s.radius < 1 || zone.km > s.radius)
+    return null;
+  if (s.mode !== "distance" && (!Number.isSafeInteger(s.fee) || s.fee < 0)) return null;
   const fee =
     s.mode === "distance"
       ? s.ranges?.find(
           (r) =>
             r.enabled && (zone.km > r.from || r.from === 0) && zone.km <= r.to,
         )?.fee
-      : s.fee + (s.mode === "fixed" ? 0 : zone.km * (s.rate || 0));
-  if (fee === undefined) throw Error("No delivery rate for this PIN.");
+      : s.fee + (s.mode === "fixed" ? 0 : zone.km * (s.rate ?? 0));
+  if (fee == null || !Number.isSafeInteger(fee) || fee < 0 ||
+      (zone.override !== undefined && (!Number.isSafeInteger(zone.override) || zone.override < 0)))
+    return null;
+  return { zone, fee: zone.override ?? fee };
+}
+export function delivery(s: Config, pin: string) {
+  return deliveryQuote(s, pin)?.zone ?? null;
+}
+export function deliveryFee(s: Config, pin: string, net?: number) {
+  const result = deliveryQuote(s, pin);
+  if (!result) throw Error("Delivery is unavailable for this PIN code.");
   return s.free && net !== undefined && net >= s.free
     ? 0
-    : (zone.override ?? fee);
+    : result.fee;
 }
 export function requirements(s: Config, value: number, kg: number) {
   return [
@@ -395,7 +402,7 @@ export function quote(
       throw Error(p.name + ": enter a whole kilogram quantity.");
     if (kg < p.min)
       throw Error(p.name + ": minimum order is " + p.min + " kg.");
-    if (kg > p.max)
+    if (p.max !== null && kg > p.max)
       throw Error(p.name + ": maximum order is " + p.max + " kg.");
     if (kg > p.stock)
       throw Error(

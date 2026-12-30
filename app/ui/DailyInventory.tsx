@@ -231,12 +231,13 @@ export function DailyInventory() {
       ["stock", "Stock (kg)", product.stock],
       ["price", "Price (₹ / kg)", product.price],
       ["min", "Minimum (kg)", product.min],
-      ["max", "Maximum (kg)", product.max],
+      ["max", "Maximum (kg)", product.max ?? product.stock],
       ["low", "Low stock at (kg)", product.low ?? 5],
     ];
     return (
       <div className="inventory-fields">
-        {numberFields.filter(([key]) => d.role !== "Inventory" || key === "stock" || key === "price").map(([key, label, value]) => (
+        {product.max === null && <small>Maximum follows stock ({product.stock} kg)</small>}
+        {numberFields.filter(([key]) => (key !== "max" || product.max !== null) && (d.role !== "Inventory" || key === "stock" || key === "price")).map(([key, label, value]) => (
           <label key={key}>
             {label}
             <input
@@ -320,7 +321,7 @@ export function DailyInventory() {
                 <td><input className={product.price !== original.get(product.id)?.price ? "inventory-edited" : ""} type="number" inputMode="numeric" min="1" max="100000" step="1" aria-label={`${product.name} proposed price per kilogram`} value={product.price} onChange={(event) => update(product.id, { price: Number(event.target.value) })} /></td>
                 <td>{original.get(product.id)?.stock ?? product.stock} kg</td>
                 <td><input className={product.stock !== original.get(product.id)?.stock ? "inventory-edited" : ""} type="number" inputMode="numeric" min="0" max="100000" step="1" aria-label={`${product.name} proposed available stock kilograms`} value={product.stock} onChange={(event) => update(product.id, { stock: Number(event.target.value) })} /></td>
-                <td>{d.role === "Inventory" ? `${product.min}–${product.max} kg` : <span className="inventory-limit-inputs"><input type="number" min="1" max="100000" aria-label={`${product.name} minimum kilograms`} value={product.min} onChange={event=>update(product.id,{min:Number(event.target.value)})}/><input type="number" min="1" max="100000" aria-label={`${product.name} maximum kilograms`} value={product.max} onChange={event=>update(product.id,{max:Number(event.target.value)})}/></span>}</td>
+                <td>{d.role === "Inventory" ? `${product.min}–${product.max ?? "stock"} kg` : <span className="inventory-limit-inputs"><input type="number" min="1" max="100000" aria-label={`${product.name} minimum kilograms`} value={product.min} onChange={event=>update(product.id,{min:Number(event.target.value)})}/>{product.max === null ? <small>Stock ({product.stock} kg)</small> : <input type="number" min="1" max="100000" aria-label={`${product.name} maximum kilograms`} value={product.max} onChange={event=>update(product.id,{max:Number(event.target.value)})}/>}</span>}</td>
                 <td>{product.archived ? "Archived" : product.availability === "unavailable" ? "Temporarily unavailable" : product.availability === "preorder" ? "Preorder enquiry" : product.stock === 0 ? "Sold out" : "Regular"}{scheduledPrices.filter(item=>item.productId===product.id).map(item=><small key={`${item.date}-${item.time}`}>Scheduled {money(item.newPrice)} · {item.date} {item.time} IST</small>)}</td>
                 <td>{timestamp(product.updatedAt ?? product.created)}{changed.some(item=>item.id===product.id)&&<button type="button" className="inventory-reset" onClick={()=>{const before=original.get(product.id);if(before)update(product.id,Object.fromEntries(editableKeys.map(key=>[key,before[key]])) as Partial<Product>);}}>Reset row</button>}</td>
               </tr>

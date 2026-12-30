@@ -52,8 +52,12 @@ test("admin stock and price edits synchronize to a separate customer context and
 
     await page.goto(`/admin/products/${product.id}/edit`, { waitUntil: "domcontentloaded" });
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "Archive product" }).click();
+    await Promise.all([
+      page.waitForURL(/\/admin\/products$/),
+      page.getByRole("button", { name: "Archive product" }).click(),
+    ]);
     await customer.reload();
+    await expect(customer.locator(".shop-main")).toBeVisible();
     await expect(customer.locator("article.card")).toHaveCount(0);
     await page.goto(`/admin/products/${product.id}/edit`, { waitUntil: "domcontentloaded" });
     await Promise.all([page.waitForURL(/\/admin\/products$/),page.getByRole("button", { name: "Restore product" }).click()]);

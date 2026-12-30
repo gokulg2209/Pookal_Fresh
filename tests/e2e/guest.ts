@@ -18,6 +18,7 @@ export async function scheduled(page: Page, run: () => Promise<void>) {
   await save({
     ...original,
     min: 500,
+    minEnabled: true,
     weightEnabled: true,
     minWeight: 3,
     mode: "distance",

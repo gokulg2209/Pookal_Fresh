@@ -10,6 +10,42 @@ import {
 } from "../lib/market.ts";
 import { adjustedStock, lowStock } from "../lib/inventory.ts";
 import { normalizeSearchText, productMatches, productAvailability, availablePurchaseMaximum } from "../lib/product.ts";
+test("stock maximum follows replenishment, reductions and zero without changing manual prices", () => {
+  const p = flower.parse({ ...seed.products[0], stock: 25, min: undefined, max: null });
+  const shop = { ...seed, products: [p] };
+  assert.equal(p.min, 1);
+  for (const kg of [1, 25]) assert.equal(quote(shop, { f0: kg }).lines[0].kg, kg);
+  for (const kg of [0, 1.5, 26]) assert.throws(() => quote(shop, { f0: kg }));
+  for (const stock of [25, 10, 0, 30]) {
+    p.stock = stock;
+    assert.equal(availablePurchaseMaximum(p, 0, 50), stock);
+    assert.throws(() => quote(shop, { f0: stock + 1 }));
+    if (stock) assert.equal(quote(shop, { f0: stock }).lines[0].price, seed.products[0].price);
+  }
+  assert.equal(availablePurchaseMaximum(p, 48, 50), 2);
+  assert.equal(flower.safeParse({ ...p, price: undefined }).success, false);
+  assert.equal(flower.safeParse({ ...p, stock: 1.5 }).success, false);
+});
+
+test("new monetary minimum is disabled and saved legacy minimums remain effective", () => {
+  assert.equal(seed.settings.minEnabled, false);
+  const shop = { ...seed, settings: { ...seed.settings, min: 500 } };
+  assert.equal(quote(shop, { f0: 1 }).lines[0].kg, 1);
+  delete shop.settings.minEnabled;
+  assert.throws(() => quote(shop, { f0: 1 }), /Minimum order value/);
+});
+
+test("delivery requires an exact approved PIN and configured rate even for free delivery", () => {
+  for (const settings of [
+    { ...seed.settings, zones: [] },
+    { ...seed.settings, mode: "fixed", fee: null },
+    { ...seed.settings, mode: "distance", ranges: [], free: 1 },
+  ]) {
+    assert.equal(delivery(settings, "600001"), null);
+    assert.throws(() => quote({ ...seed, settings }, { f0: 1 }, "600001"), /unavailable/);
+  }
+  assert.equal(delivery(seed.settings, "600999"), null);
+});
 test("two kilos plus delivery", () => {
   const bill = quote(seed, { f0: 2 });
   assert.equal(bill.total, 300);
@@ -55,7 +91,7 @@ test("honour pause, bag weight and subtotal limits", () => {
   for (const changes of [
     { open: false },
     { limit: 1 },
-    { min: 300 },
+    { min: 300, minEnabled: true },
     { max: 200 },
   ])
     assert.throws(() =>

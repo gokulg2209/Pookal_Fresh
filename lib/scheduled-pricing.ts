@@ -33,54 +33,86 @@ export function istFields(epoch: number) {
 }
 
 type MarketRecord = { products: Array<Record<string, unknown>> };
-type DueRow = { id: string; product_id: string; product_name: string; base_price: number; new_price: number; effective_at: number; created_by: string; created_role: string; reason: string | null };
+type DueRow = {
+  id: string; product_id: string; product_name: string; base_price: number; new_price: number;
+  effective_at: number; updated_at: number; created_by: string; created_role: string;
+  reason: string | null; body: string; revision: number;
+};
 
-/** Activates overdue prices without touching stock, reservations, orders, or publication fields. */
+// Check the schedule snapshot as well as the catalogue. A delayed predecessor must
+// finish before its successor can be evaluated, even after retry exhaustion.
+const eligible = `s.id=? AND s.status='pending' AND s.effective_at<=?
+  AND NOT EXISTS (SELECT 1 FROM price_schedules p WHERE p.product_id=s.product_id
+    AND p.status='pending' AND p.effective_at<s.effective_at)`;
+const unchanged = `EXISTS (SELECT 1 FROM price_schedules s JOIN catalog c ON c.id=1
+  WHERE ${eligible} AND c.revision=? AND s.updated_at=? AND s.product_id=?
+    AND s.effective_at=? AND s.base_price=? AND s.new_price=? AND s.reason IS ?)`;
+
+/** Each batch is one D1 transaction. Only stale snapshots are retried here. */
 export async function activateDuePrices(database: D1Database, now: number, limit = 100) {
   let completed = 0, conflicted = 0, failed = 0, retried = 0;
-  const due = await database.prepare("SELECT id,product_id,product_name,base_price,new_price,effective_at,created_by,created_role,reason FROM price_schedules WHERE status='pending' AND effective_at<=? ORDER BY effective_at ASC,created_at ASC,id ASC LIMIT ?").bind(now, Math.max(1, Math.min(500, limit))).all<DueRow>();
-  for (const schedule of due.results) {
+  const due = await database.prepare(`SELECT id FROM price_schedules
+    WHERE status='pending' AND effective_at<=? ORDER BY effective_at,created_at,id LIMIT ?`)
+    .bind(now, Math.max(1, Math.min(500, limit))).all<{ id: string }>();
+
+  for (const { id } of due.results) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const row = await database.prepare("SELECT body,revision FROM catalog WHERE id=1").first<{body:string;revision:number}>();
+      const row = await database.prepare(`SELECT s.*,c.body,c.revision FROM price_schedules s
+        JOIN catalog c ON c.id=1 WHERE ${eligible}`).bind(id, now).first<DueRow>();
       if (!row) break;
-      let market: MarketRecord;
-      try { market = JSON.parse(row.body) as MarketRecord; } catch {
-        const result=await database.prepare("UPDATE price_schedules SET status='failed',updated_at=?,failure='Catalogue JSON could not be parsed.' WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM catalog WHERE id=1 AND revision=?)").bind(now,schedule.id,row.revision).run();
-        if(result.meta.changes)failed++;
-        break;
-      }
-      const product = market.products.find((item) => item.id === schedule.product_id);
-      if (!product || product.price !== schedule.base_price) {
-        const changed = await database.prepare("UPDATE price_schedules SET status='conflicted',updated_at=?,failure=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM catalog WHERE id=1 AND revision=?)")
-          .bind(now, product ? "Current price changed after this schedule was created." : "Product is no longer in the published catalogue.", schedule.id, row.revision).run();
-        if (changed.meta.changes) {
-          await database.prepare("INSERT INTO events(at,actor,detail) SELECT ?, 'System', ? WHERE EXISTS (SELECT 1 FROM price_schedules WHERE id=? AND status='conflicted' AND updated_at=?)")
-            .bind(now, `Scheduled price conflicted · ${schedule.product_name} · ${schedule.id}`, schedule.id, now).run();
-          conflicted++;
+      const snapshot = [id, now, row.revision, row.updated_at, row.product_id,
+        row.effective_at, row.base_price, row.new_price, row.reason];
+      let market: MarketRecord | undefined;
+      try { market = JSON.parse(row.body); } catch { /* Record invalid data below. */ }
+      const valid = Array.isArray(market?.products);
+      const product = valid && market?.products.find(item => item.id === row.product_id);
+      const failure = !valid ? "Catalogue JSON could not be parsed."
+        : !product ? "Product is no longer in the published catalogue."
+        : product.price !== row.base_price ? "Current price changed after this schedule was created."
+        : product.archived || product.visible !== true ? "Product is hidden or archived; scheduled pricing does not publish or restore products."
+        : null;
+
+      if (!product || failure) {
+        const status = valid ? "conflicted" : "failed";
+        // Both statements see the same guard. Inserting an event cannot change it.
+        const result = await database.batch([
+          database.prepare(`INSERT INTO events(at,actor,detail) SELECT ?, 'System', ? WHERE ${unchanged}`)
+            .bind(now, `Scheduled price ${status} · ${row.product_name} · ${id}`, ...snapshot),
+          database.prepare(`UPDATE price_schedules SET status=?,updated_at=?,failure=? WHERE id=? AND ${unchanged}`)
+            .bind(status, now, failure, id, ...snapshot),
+        ]);
+        if (result[1].meta.changes) {
+          if (valid) conflicted++;
+          else failed++;
           break;
         }
-        retried++;
-        continue;
-      }
-      if (product.archived || product.visible !== true) {
-        const statements=await Promise.all([
-          database.prepare("UPDATE price_schedules SET status='conflicted',updated_at=?,failure=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM catalog WHERE id=1 AND revision=?)").bind(now,"Product is hidden or archived; scheduled pricing does not publish or restore products.",schedule.id,row.revision),
-          database.prepare("INSERT INTO events(at,actor,detail) SELECT ?, 'System', ? WHERE EXISTS (SELECT 1 FROM price_schedules WHERE id=? AND status='conflicted' AND updated_at=?)").bind(now,`Scheduled price conflicted · ${schedule.product_name} · ${schedule.id}`,schedule.id,now),
+      } else {
+        product.price = row.new_price;
+        product.updatedAt = now;
+        const delta = row.new_price - row.base_price;
+        // The guarded insert claims this attempt inside the transaction. Its fresh
+        // primary key cannot be supplied by a competing revision or same-clock run.
+        const historyId = crypto.randomUUID();
+        const claimed = "EXISTS (SELECT 1 FROM product_price_history WHERE id=?)";
+        const result = await database.batch([
+          database.prepare(`INSERT INTO product_price_history
+            (id,product_id,product_name,previous_price,new_price,difference,percentage,
+             previous_stock,new_stock,actor,role,source,at,reason)
+            SELECT ?,?,?,?,?,?,?,NULL,NULL,?,?,'scheduled_pricing',?,? WHERE ${unchanged}`)
+            .bind(historyId, row.product_id, row.product_name, row.base_price, row.new_price,
+              delta, delta * 100 / row.base_price, row.created_by, row.created_role, now, row.reason, ...snapshot),
+          database.prepare(`UPDATE catalog SET body=?,revision=revision+1 WHERE id=1 AND ${claimed}`)
+            .bind(JSON.stringify(market), historyId),
+          // A skipped catalogue update must abort the entire claim via status NOT NULL.
+          database.prepare(`UPDATE price_schedules SET status=CASE WHEN EXISTS
+            (SELECT 1 FROM catalog WHERE id=1 AND revision=?) THEN 'completed' ELSE NULL END,
+            updated_at=?,activated_at=?,failure=NULL WHERE id=? AND ${claimed}`)
+            .bind(row.revision + 1, now, now, id, historyId),
+          database.prepare(`INSERT INTO events(at,actor,detail) SELECT ?, 'System', ? WHERE ${claimed}`)
+            .bind(now, `Scheduled price activated · ${row.product_name} · ₹${row.base_price} → ₹${row.new_price} / kg`, historyId),
         ]);
-        const changed=await database.batch(statements);
-        if (changed[0]?.meta.changes) conflicted++;
-        break;
+        if (result[1].meta.changes) { completed++; break; }
       }
-      product.price = schedule.new_price;
-      product.updatedAt = now;
-      const body = JSON.stringify(market);
-      const result = await database.batch([
-        database.prepare("UPDATE catalog SET body=?,revision=revision+1 WHERE id=1 AND revision=? AND EXISTS (SELECT 1 FROM price_schedules WHERE id=? AND status='pending')").bind(body, row.revision, schedule.id),
-        database.prepare("INSERT INTO product_price_history (id,product_id,product_name,previous_price,new_price,difference,percentage,previous_stock,new_stock,actor,role,source,at,reason) SELECT ?,?,?,?,?,?,?,?,?,?,?, 'scheduled_pricing',?,? WHERE EXISTS (SELECT 1 FROM catalog WHERE id=1 AND revision=?) AND EXISTS (SELECT 1 FROM price_schedules WHERE id=? AND status='pending')").bind(crypto.randomUUID(),schedule.product_id,schedule.product_name,schedule.base_price,schedule.new_price,schedule.new_price-schedule.base_price,(schedule.new_price-schedule.base_price)*100/schedule.base_price,null,null,schedule.created_by,schedule.created_role,now,schedule.reason,row.revision+1,schedule.id),
-        database.prepare("UPDATE price_schedules SET status='completed',updated_at=?,activated_at=?,failure=NULL WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM catalog WHERE id=1 AND revision=?)").bind(now,now,schedule.id,row.revision+1),
-        database.prepare("INSERT INTO events(at,actor,detail) SELECT ?, 'System', ? WHERE EXISTS (SELECT 1 FROM price_schedules WHERE id=? AND status='completed' AND activated_at=?)").bind(now,`Scheduled price activated · ${schedule.product_name} · ₹${schedule.base_price} → ₹${schedule.new_price} / kg`,schedule.id,now),
-      ]);
-      if ((result[0]?.meta.changes || 0) && (result[2]?.meta.changes || 0)) { completed++; break; }
       retried++;
     }
   }

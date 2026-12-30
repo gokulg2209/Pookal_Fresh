@@ -21,6 +21,7 @@ test("independent minimums use gross merchandise and maximum kg", () => {
     settings: {
       ...base,
       min: 500,
+      minEnabled: true,
       minWeight: 3,
       weightEnabled: true,
       limit: 5,

@@ -11,7 +11,9 @@ export async function api<T>(data?: unknown, desk = false): Promise<T> {
         }
       : { cache: "no-store" },
   );
-  const value = (await r.json()) as T & { error?: string };
+  const value = (await r.json().catch(() => {
+    throw Error("Service unavailable. Refresh to check the latest changes.");
+  })) as T & { error?: string };
   if (!r.ok) throw Error(value.error || "Service unavailable");
   return value;
 }

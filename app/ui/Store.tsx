@@ -36,6 +36,7 @@ import { ProductImage } from "./ProductImage";
 import { WhatsAppIcon } from "./BrandIcons";
 import {
   formatBusinessTime,
+  formatWorkingDays,
   formatTelephone,
   telephoneHref,
   whatsappHref,
@@ -135,9 +136,7 @@ export function Store({ children }: { children: React.ReactNode }) {
     const n = ++seq.current;
     const controller = new AbortController();
     abort.current = controller;
-    const timeout = board
-      ? window.setTimeout(() => controller.abort(), 20000)
-      : undefined;
+    const timeout = window.setTimeout(() => controller.abort(), board ? 20000 : 30000);
     attempt.current = Date.now();
     const promise = (async () => {
       try {
@@ -259,7 +258,7 @@ export function Store({ children }: { children: React.ReactNode }) {
         (n > (current[id] || 0) &&
           (!d?.settings.open ||
             n < p.min ||
-            n > Math.min(p.stock, p.max) ||
+            n > availablePurchaseMaximum(p, 0, d.settings.limit) ||
             (p.availability && p.availability !== "regular") ||
             Object.values(next).reduce((v, k) => v + k, 0) > d.settings.limit))
       )
@@ -539,14 +538,12 @@ function FloatingCart() {
   if (!entries.length || ["/cart", "/checkout", "/payment", "/order-success"].includes(path)) return null;
   const weight = entries.reduce((sum, [, kg]) => sum + kg, 0);
   const subtotal = entries.reduce((sum, [id, kg]) => sum + (d.products.find((p) => p.id === id)?.price || 0) * kg, 0);
-  const needsReview = entries.some(([id, kg]) => { const product = d.products.find((p) => p.id === id); return !product || kg > product.stock || kg > product.max; });
+  const needsReview = entries.some(([id, kg]) => { const product = d.products.find((p) => p.id === id); return !product || kg > availablePurchaseMaximum(product, 0, d.settings.limit); });
   return <aside className="floating-cart" aria-label="Cart summary"><div className="floating-cart-summary"><strong>{entries.length} {entries.length === 1 ? "item" : "items"}</strong><span>{weight} kg</span><b>{money(subtotal)}</b>{needsReview && <small>Check availability</small>}{!d.settings.open && <small>Ordering paused</small>}</div><a href="/cart">View cart <span aria-hidden="true">→</span></a></aside>;
 }
 export function Contact() {
   const info = useStore().d.settings.businessInfo;
-  const workingDays = info.workingDays.length
-    ? info.workingDays.map((day) => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]).join(", ")
-    : "";
+  const workingDays = formatWorkingDays(info.workingDays);
   return (
     <div className="stack footer-contact-list">
       <address>{info.address}</address>

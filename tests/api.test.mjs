@@ -15,7 +15,8 @@ sqlite.exec(readFileSync("drizzle/0005_image_cleanup_lock.sql", "utf8"));
 sqlite.exec(readFileSync("drizzle/0006_product_price_history.sql", "utf8"));
 sqlite.exec(readFileSync("drizzle/0007_price_schedules.sql", "utf8"));
 const key = crypto.randomUUID();
-globalThis.testDB = {
+function binding(sqlite) {
+  return {
   prepare(sql) {
     const stmt = sqlite.prepare(sql);
     let args = [];
@@ -47,7 +48,9 @@ globalThis.testDB = {
       throw e;
     }
   },
-};
+  };
+}
+globalThis.testDB = binding(sqlite);
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "cloudflare:workers")
@@ -497,13 +500,18 @@ test("public business information persists with Owner authorization and catalogu
   assert.equal(before.settings.businessInfo.displayName, "Pookal");
   assert.equal(before.settings.businessInfo.primaryPhone, "919712564759");
   assert.equal(before.settings.businessInfo.email, "");
-  assert.deepEqual(before.settings.businessInfo.workingDays, []);
+  assert.deepEqual(before.settings.businessInfo.workingDays, [1, 2, 3, 4, 5, 6, 0]);
 
   sqlite.prepare("INSERT OR REPLACE INTO staff VALUES(?,?)").run("business-manager@example.test", "Manager");
   globalThis.actor = { email: "business-manager@example.test" };
   assert.equal((await send({
     action: "business-info",
     businessInfo: before.settings.businessInfo,
+    revision: before.revision,
+  })).status, 403);
+  assert.equal((await send({
+    action: "settings",
+    settings: { ...before.settings, businessInfo: { ...before.settings.businessInfo, displayName: "Changed" } },
     revision: before.revision,
   })).status, 403);
 
@@ -764,6 +772,30 @@ test("category records are owner and manager managed, ordered, and hidden from p
   assert.equal((await read()).catalogueDrafts.some((item) => item.id === businessProducts[0].id), true);
 });
 
+test("manual pricing creates no schedule and checkout reserves stock-based quantities only once", async () => {
+  const { seed } = await import("../lib/market.ts");
+  const count = () => sqlite.prepare("SELECT count(*) AS n FROM price_schedules").get().n;
+  const before = count();
+  sqlite.prepare("UPDATE catalog SET body=?,revision=revision+1 WHERE id=1").run(JSON.stringify(seed));
+  const owner = sqlite.prepare("SELECT email FROM staff WHERE role='Owner' LIMIT 1").get();
+  globalThis.actor = owner;
+  const product = { ...seed.products[0], max: null, stock: 10, price: 45 };
+  assert.equal((await send({ action: "product", product, revision: (await read()).revision })).status, 200);
+  globalThis.actor = undefined;
+  const revision = (await read()).revision;
+  const attempt = (kg, pin = body.pin) => send({ ...body, id: crypto.randomUUID(), revision,
+    cart: { f0: kg }, pin, total: kg * product.price + seed.settings.fee });
+  for (const kg of [0, 1.5, 11]) assert.equal((await attempt(kg)).status, 400);
+  assert.equal((await attempt(1, "600999")).status, 400);
+  const results = await Promise.all([attempt(10), attempt(10)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const current = await read();
+  assert.equal(current.products[0].stock, 0);
+  assert.equal(current.products[0].price, 45);
+  assert.equal(current.products[0].max, null);
+  assert.equal(count(), before);
+});
+
 test("one slot, competing guest requests, idempotent retry and expiry", async () => {
   const { seed } = await import("../lib/market.ts");
   const weekdays = [0, 1, 2, 3, 4, 5, 6],
@@ -933,4 +965,129 @@ test("D1 reports include older orders beyond 500, exact IST boundaries and paid 
       assert.equal((await fetchDesk("/?desk=1&reference=abc")).status, 403);
     }
   }
+});
+
+// The hook commits a competing write after selection, immediately before D1's atomic batch.
+const activationTime = Date.UTC(2035, 0, 2);
+function activationFixture(t) {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const name of ["0000_light_bullseye", "0002_activity", "0006_product_price_history", "0007_price_schedules"])
+    db.exec(readFileSync("drizzle/" + name + ".sql", "utf8"));
+  const market = { products: [{ id: "rose", visible: true, price: 100, stock: 12 }], settings: {} };
+  db.prepare("INSERT INTO catalog VALUES(1,7,?)").run(JSON.stringify(market));
+  const order = JSON.stringify({ id: "held", status: "Pending", lines: [{ id: "rose", price: 100, kg: 2 }], deliveryDate: "2035-01-03", slotId: "am" });
+  db.prepare("INSERT INTO orders VALUES('held',?,?)").run(activationTime - 1, order);
+  const schedule = (id, base, price, at) => db.prepare(
+    "INSERT INTO price_schedules VALUES(?, 'rose','Rose',?,?,?,'pending','owner@example.test','Owner',1,1,NULL,NULL,NULL)"
+  ).run(id, base, price, at);
+  schedule("first", 100, 120, activationTime - 10);
+  const d1 = binding(db);
+  const run = (before = () => {}) => activateDuePrices({
+    ...d1, batch(steps) { before(); return d1.batch(steps); },
+  }, activationTime);
+  const state = () => {
+    const { body, revision } = db.prepare("SELECT * FROM catalog").get();
+    assert.equal(db.prepare("SELECT body FROM orders WHERE id='held'").get().body, order);
+    return {
+      ...JSON.parse(body), revision,
+      statuses: db.prepare("SELECT status FROM price_schedules ORDER BY effective_at").all().map(r => r.status),
+      prices: db.prepare("SELECT previous_price,new_price FROM product_price_history ORDER BY rowid").all().map(r => [r.previous_price, r.new_price]),
+      events: db.prepare("SELECT detail FROM events ORDER BY id").all().map(r => r.detail),
+    };
+  };
+  return { db, run, state, schedule };
+}
+
+test("activation retries a simultaneous stock reservation without losing catalogue changes", async t => {
+  const { db, run, state } = activationFixture(t);
+  let batches = 0;
+  const result = await run(() => {
+    if (++batches === 1) db.exec("UPDATE catalog SET revision=revision+1,body=json_set(body,'$.products[0].stock',10,'$.settings.limit',5)");
+  });
+  const saved = state();
+  assert.equal(saved.products[0].price, 120);
+  assert.equal(saved.products[0].stock, 10);
+  assert.equal(saved.settings.limit, 5);
+  assert.equal(saved.revision, 9);
+  assert.deepEqual(saved.statuses, ["completed"]);
+  assert.deepEqual(saved.prices, [[100,120]]);
+  assert.equal(saved.events.length, 1);
+  assert.equal(result.retried, 1);
+});
+
+test("same-clock activation requests process overdue prices in order exactly once", async t => {
+  const { run, state, schedule } = activationFixture(t);
+  schedule("second", 120, 150, activationTime - 5);
+  schedule("third", 150, 125, activationTime);
+  const results = await Promise.all([run(), run()]);
+  assert.equal(results[0].completed + results[1].completed, 3);
+  const saved = state();
+  assert.deepEqual(saved.prices, [[100,120], [120,150], [150,125]]);
+  assert.deepEqual(saved.statuses, ["completed", "completed", "completed"]);
+  assert.equal(saved.products[0].price, 125);
+  assert.equal(saved.products[0].stock, 12);
+  assert.equal(saved.events.length, 3);
+  assert.equal(new Set(saved.events).size, 3);
+  assert.equal(saved.revision, 10);
+  await run();
+  assert.deepEqual(state(), saved);
+});
+
+test("manual price change during activation wins with exactly one conflict audit", async t => {
+  const { db, run, state } = activationFixture(t);
+  let changed = false;
+  const compete = () => {
+    if (!changed) db.exec("UPDATE catalog SET revision=revision+1,body=json_set(body,'$.products[0].price',115)");
+    changed = true;
+  };
+  await Promise.all([run(compete), run(compete)]);
+  const saved = state();
+  assert.deepEqual(saved.statuses, ["conflicted"]);
+  assert.equal(saved.products[0].price, 115);
+  assert.equal(saved.revision, 8);
+  assert.deepEqual(saved.prices, []);
+  assert.equal(saved.events.length, 1);
+  assert.match(saved.events[0], /conflicted/);
+});
+
+test("activation rechecks edited, postponed and cancelled schedules before writing", async t => {
+  const { db, run, state } = activationFixture(t);
+  await run(() => db.exec("UPDATE price_schedules SET effective_at=effective_at+100,new_price=145,updated_at=2"));
+  assert.deepEqual(state().statuses, ["pending"]);
+  db.exec("UPDATE price_schedules SET effective_at=1");
+  await run(() => db.exec("UPDATE price_schedules SET status='cancelled'"));
+  assert.deepEqual(state().statuses, ["cancelled"]);
+  assert.equal(state().revision, 7);
+  assert.deepEqual(state().prices, []);
+  assert.deepEqual(state().events, []);
+});
+
+test("activation bounds stale retries and defers dependent schedules until recovery", async t => {
+  const { db, run, state, schedule } = activationFixture(t);
+  schedule("second", 120, 150, activationTime);
+  const result = await run(() => db.exec("UPDATE catalog SET revision=revision+1"));
+  assert.equal(result.retried, 3);
+  assert.equal(state().revision, 10);
+  assert.deepEqual(state().statuses, ["pending", "pending"]);
+  assert.deepEqual(state().prices, []);
+  assert.deepEqual(state().events, []);
+  assert.equal((await run()).completed, 2);
+  assert.deepEqual(state().prices, [[100,120], [120,150]]);
+});
+
+test("activation rolls back skipped writes and audit failures before safe retry", async t => {
+  const { db, run, state } = activationFixture(t);
+  const before = state();
+  db.exec("CREATE TRIGGER skip_write BEFORE UPDATE ON catalog BEGIN SELECT RAISE(IGNORE); END");
+  await assert.rejects(run(), /NOT NULL/);
+  assert.deepEqual(state(), before);
+  db.exec("DROP TRIGGER skip_write; CREATE TRIGGER stop_audit BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END");
+  await assert.rejects(run(), /audit unavailable/);
+  assert.deepEqual(state(), before);
+  db.exec("DROP TRIGGER stop_audit");
+  assert.equal((await run()).completed, 1);
+  assert.deepEqual(state().prices, [[100,120]]);
+  assert.equal(state().events.length, 1);
+  assert.equal(state().products[0].price, 120);
 });

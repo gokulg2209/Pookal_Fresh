@@ -150,7 +150,7 @@ export function DeliverySettings({
         Add range
       </button>
       <h3>Serviceable areas</h3>
-      <p>Leave the override blank to use the charge method.</p>
+      <p>Enter only approved Chennai PIN codes and distances. Leave the override blank to use the charge method.</p>
       {zones.map((r, i) => (
         <fieldset key={i} className="fee-row">
           {(["pin", "km", "override"] as const).map((k) => (

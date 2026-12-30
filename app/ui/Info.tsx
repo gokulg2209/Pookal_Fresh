@@ -16,6 +16,7 @@ import { Crumb, Logo, useStore } from "./Store";
 import { WhatsAppIcon } from "./BrandIcons";
 import {
   formatBusinessTime,
+  formatWorkingDays,
   formatTelephone,
   telephoneHref,
   whatsappHref,
@@ -70,7 +71,7 @@ function ContactPage() {
               {index === 0 && info.whatsappVisible && <a className="whatsapp-link" href={whatsappHref(info.whatsappNumber)} aria-label={`Open WhatsApp conversation with ${info.displayName}`} target="_blank" rel="noreferrer"><WhatsAppIcon /><span>WhatsApp</span></a>}
             </div>)}
           </div>
-          <div className="contact-hours"><Clock3 size={18} aria-hidden="true" /><span>Business hours <strong>{hours}</strong></span></div>
+          <div className="contact-hours"><Clock3 size={18} aria-hidden="true" /><span>Business hours <strong>{hours}</strong>{info.workingDays.length > 0 && <span>{formatWorkingDays(info.workingDays)}</span>}</span></div>
         </section>
         <section className="contact-card contact-address-card" aria-labelledby="contact-address-heading">
           <div className="contact-card-heading"><span className="contact-icon"><MapPin size={20} aria-hidden="true" /></span><div><p className="eyebrow">Visit the shop</p><h2 id="contact-address-heading">Find Pookal</h2></div></div>
@@ -126,12 +127,12 @@ export function Info({ name }: { name: string }) {
       "Review the final amount before submitting. Contact the shop if a payment is unclear.",
     ],
     "Shipping Policy": [
-      "Delivery is limited to listed PIN codes within " + s.radius + " km. Distance is based on the shop’s delivery list.",
+      "Delivery is limited to listed Chennai PIN codes within " + s.radius + " km. Distance is based on the shop’s delivery list.",
       "Delivery charges depend on the selected PIN. " + (s.free ? "Free delivery from ₹" + s.free + " after discounts. " : "") + (s.eta || "Check with the shop for timing."),
     ],
     "Refund Policy": [
       "For cancellation, payment issues or damaged flowers, contact the shop with your order number and photographs where relevant.",
-      "Refund requests require manual review. Do not share card details or UPI PINs.",
+      "Do not share card details or UPI PINs.",
     ],
   };
   return (

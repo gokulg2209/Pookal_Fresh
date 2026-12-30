@@ -42,7 +42,7 @@ export function summary(m: Market) {
       else if (p.stock <= (p.low ?? 5)) reasons.push("Low stock");
       if (!p.image || p.image.includes("placeholder"))
         reasons.push("Missing image");
-      if (!p.price || !p.min || !p.max) reasons.push("Missing details");
+      if (!p.price || !p.min || (p.max !== null && !p.max)) reasons.push("Missing details");
       return { p, reasons };
     })
     .filter((x) => x.reasons.length)

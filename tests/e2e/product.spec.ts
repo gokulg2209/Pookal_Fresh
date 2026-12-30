@@ -9,6 +9,29 @@ test("product details show bilingual name, price, purchase limits and delivery a
   await expect(page.getByRole("button", { name: "Add to cart" })).toBeEnabled();
 });
 
+test("stock-based product editor follows daily stock without a fixed maximum", async ({ page }) => {
+  const product = await addTempProduct(page, "limits");
+  try {
+    await page.goto(`/admin/products/${product.id}/edit`);
+    const mode = page.getByLabel("Maximum purchase quantity");
+    await expect(mode).toHaveValue("fixed");
+    await mode.selectOption("stock");
+    await expect(page.locator('input[name="max"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "Save flower" }).click();
+    await page.waitForURL("**/admin/products");
+    await page.goto("/admin/inventory");
+    await page.getByRole("textbox", { name: "Search English or Tamil products" }).fill(product.name);
+    await page.getByLabel(product.name + " proposed available stock kilograms").fill("10");
+    await expect(page.getByText("Stock (10 kg)", {exact:true})).toBeVisible();
+    await page.getByRole("button", { name: /Save all/ }).click();
+    await expect(page.getByText("1 inventory change saved")).toBeVisible();
+    await page.goto(`/shop/${product.name.toLowerCase().replaceAll(" ", "-")}-${product.id}`);
+    await expect(page.locator(".detail-limits")).toContainText("Maximum 10 kg");
+  } finally {
+    await archiveTempProduct(page, product.id);
+  }
+});
+
 test("unavailable product has disabled purchase controls and server checkout rejects it", async ({ page }) => {
   const product = await addTempProduct(page, "unavailable");
   try {

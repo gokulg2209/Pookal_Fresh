@@ -1,6 +1,6 @@
 # Pookal Project Handover
 
-Updated after Phase 5B.2 local UI corrections. Production database migration state has not been checked remotely.
+Updated after the Phase 6A local review. Production migration state remains unverified. See [Production readiness](PRODUCTION_READINESS.md) for release gates, backup and rollback.
 
 ## Project overview
 
@@ -146,6 +146,26 @@ Cloudflare Access OTP/JWT verification remains the production admin authenticati
 
 ## Latest verification and screenshots
 
+Phase 6A reviewed configuration and defensive controls, protected business settings on general saves, prevented production sample initialization, bounded stalled catalogue requests and removed unnecessary storefront clock updates. Typecheck, 62 automated tests and Wrangler dry run passed. The full isolated browser run passed 32 of 34. Both navigation timing failures passed after targeted test corrections. No tests were skipped. Retain the existing local tsconfig change when preparing a release candidate.
+
+Hold public release for infrastructure, Access, data, policy and recovery verification. Keep purchases paused. Resolve payment and hold reconciliation, commercial settings and the remaining launch checks in [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).
+
+### Phase 6A.2 confirmed business defaults
+
+Monday through Sunday, 08:00–20:00 IST, is the editable display default only. Check saved blank or custom weekdays in Shop settings. Fresh cart settings disable the monetary minimum. Preserve legacy values and obtain approval before changing existing records.
+
+Use the product editor's Available stock option for new products and draft completion. Minimum defaults to 1 whole kg. A null product maximum follows available kg through replenishment, reservations and releases. Numeric caps and existing total cart restrictions continue to apply. Staff supply real prices, stock and images. Scheduling remains deliberate. Product and category image changes use the existing R2 lifecycle. Draft publication is explicit.
+
+Configure only approved Chennai PINs, distances and rates. Unknown areas and missing rates cannot pass checkout. Business email and cancellation and refund wording remain outstanding. See [production readiness](PRODUCTION_READINESS.md) for legacy settings and release gates. No database migration or production configuration change.
+
+Local validation passed typecheck, 72 automated tests, eight distinct focused Chromium checks across runs, the Wrangler dry run and Git whitespace checks. The product image test now waits for save redirects. The final Owner rerun verified corrected hours guidance and contact synchronization.
+
+### Phase 6A.1 scheduled pricing
+
+Reproduced false completion when a competing stock write advanced the catalogue revision. Activation now gates its transaction on the current pending schedule and revision using a unique history ID. A skipped catalogue write aborts completion. Three stale attempts leave the schedule pending and defer dependent prices. Reconcile overdue work before sales.
+
+Typecheck, 68 automated tests, three focused inventory browser tests, Wrangler dry run and Git whitespace checks passed. A disposable local D1 Worker verified one completion, history row and audit after concurrent activation and a stock update. No migration, cron, payment or remote changes. Production verification remains outstanding.
+
 Phase 5B.2 removed the scroll reveal dependency from product grids, centered the branded loader, improved mobile footer and contact readability, and corrected settings toolbar clearance. Typecheck, 62 Node tests and five new focused Chromium tests passed. See [PHASE_5B.md](PHASE_5B.md) for the browser diagnosis, 13 captures under `artifacts/screenshots/phase-5b2/`, image requirements and device checks. No schema or production changes.
 
 Phase 5B.1 local verification: `npm run typecheck` passed; `npm test` passed **62/62**; focused Phase 5B.1 Playwright passed **6/6**; `git diff --check` passed. Ten reviewed screenshots are in `artifacts/screenshots/phase-5b1/desktop/` (7) and `artifacts/screenshots/phase-5b1/mobile/` (3). No migration, deployment, remote trigger, payment integration, production D1, or production R2 operation was performed. See [PHASE_5B.md](PHASE_5B.md).
@@ -184,6 +204,6 @@ Named captures include homepage, shop, fragrant flower category, product details
 - **Phase 4E production follow-up:** Migrations 0006/0007 and scheduled pricing trigger have not been reviewed or configured in production; this needs separate authorization and a production readiness plan.
 - **Phase 4F (proposed):** Excel/CSV inventory management.
 - **Phase 5:** Production readiness and security review.
-- **Phase 6:** Approved production migration and deployment.
+- Future production migration and deployment require separate approval. Phase 6A was a local review only.
 
 Keep the phase boundaries. Do not start a later phase until the active task explicitly requests it.

@@ -16,6 +16,8 @@ async function capture(page: import("@playwright/test").Page, dir: string, name:
 
 test("Phase 5B.1 contact destinations and policy navigation use confirmed information", async ({ page }) => {
   await page.goto("/contact");
+  await expect(page.locator(".contact-hours")).toContainText("Monday to Sunday", { timeout: 30000 });
+  await expect(page.getByText("Working days: Monday to Sunday").first()).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole("heading", { name: "Get in touch with Pookal" })).toBeVisible({ timeout: 30000 });
   await expect(page.getByText("8:00 AM – 8:00 PM IST", { exact: true }).first()).toBeVisible();
   const telLinks = await page.locator(".contact-phone-list a[href^='tel:']").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).getAttribute("href")));
@@ -47,7 +49,8 @@ test("Phase 5B.1 Owner can update and synchronize business information", async (
   await expect(page.getByLabel("Business display name")).toHaveValue("Pookal");
   await expect(page.getByLabel("Primary contact number")).toHaveValue("+91 97125 64759");
   await expect(page.getByLabel("Business email")).toHaveValue("");
-  await expect(page.getByText("Leave blank until confirmed")).toBeVisible();
+  await expect(page.locator(".business-working-days input:checked")).toHaveCount(7);
+  await expect(page.getByText("Display only · independent of ordering hours")).toBeVisible();
   await page.getByLabel("Primary contact number").fill("+91 90000 11111");
   await page.getByRole("button", { name: "Save business information" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Business information saved" })).toBeVisible();

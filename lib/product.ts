@@ -21,5 +21,5 @@ export function productAvailability(product: Product) {
 }
 
 export function availablePurchaseMaximum(product: Product, otherCartKg: number, cartLimit: number) {
-  return Math.max(0, Math.min(product.stock, product.max, cartLimit - otherCartKg));
+  return Math.max(0, Math.min(product.stock, product.max ?? product.stock, cartLimit - otherCartKg));
 }

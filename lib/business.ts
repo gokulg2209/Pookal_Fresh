@@ -46,7 +46,7 @@ export const businessInformationSchema = z
       .array(z.number().int().min(0).max(6))
       .max(7)
       .refine((days) => new Set(days).size === days.length, "Choose each working day once")
-      .default([]),
+      .default([1, 2, 3, 4, 5, 6, 0]),
     whatsappVisible: z.boolean().default(true),
   })
   .refine((value) => value.openingTime !== value.closingTime, {
@@ -74,6 +74,11 @@ export function formatTelephone(value: string) {
   if (digits.startsWith("91") && digits.length === 12)
     return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
   return `+${digits}`;
+}
+
+export function formatWorkingDays(days: number[]) {
+  return days.length === 7 ? "Monday to Sunday" :
+    days.map(day => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]).join(", ");
 }
 
 export function formatBusinessTime(value: string) {

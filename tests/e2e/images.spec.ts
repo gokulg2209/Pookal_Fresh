@@ -24,6 +24,32 @@ async function jpegFixture(page: import("@playwright/test").Page, color: string)
   return Buffer.from(bytes);
 }
 
+test("category image upload, replacement and removal persist through the public catalogue", async ({ page }) => {
+  await page.goto("/admin/categories");
+  const row = page.locator(".category-edit-row").filter({ hasText: "/fragrant-flowers" });
+  const current = async () => (await readMarket(page)).categories.find((c: {id: string}) => c.id === "fragrant-flowers").image;
+  const save = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith("/api/market") && r.request().method() === "POST");
+    await row.getByRole("button", { name: "Save category" }).click();
+    expect((await response).ok()).toBeTruthy();
+    await expect(row.getByRole("button", { name: "Save category" })).toBeEnabled();
+  };
+  let previous = await current();
+  for (const color of ["#fff", "#555"]) {
+    await row.getByLabel("Category image", { exact: true }).setInputFiles({
+      name: "test.jpg", mimeType: "image/jpeg", buffer: await jpegFixture(page, color),
+    });
+    await save();
+    const image = await current();
+    expect(image).toMatch(/^\/api\/image\?id=/);
+    expect(image).not.toBe(previous);
+    previous = image;
+  }
+  await row.getByLabel("Remove category image on save").check();
+  await save();
+  expect(await current()).toBeUndefined();
+});
+
 test("JPEG validation, WebP optimization, R2 retrieval, replacement, fallback and invalid upload", async ({ page }) => {
   const product = await addTempProduct(page, "image");
   try {
@@ -47,6 +73,7 @@ test("JPEG validation, WebP optimization, R2 retrieval, replacement, fallback an
     const catalogueResponse = await saveResponse;
     if (!catalogueResponse.ok()) console.log(`IMAGE_SAVE_ERROR status=${catalogueResponse.status()} body=${await catalogueResponse.text()}`);
     expect(catalogueResponse.ok()).toBeTruthy();
+    await page.waitForURL("**/admin/products");
 
     const saved = await readMarket(page, true);
     const firstUrl = saved.products.find((item: { id: string }) => item.id === product.id).image;
@@ -72,6 +99,7 @@ test("JPEG validation, WebP optimization, R2 retrieval, replacement, fallback an
     await page.getByRole("button", { name: "Save flower" }).click();
     const saveResult = await replacementResponse;
     expect(saveResult.status()).toBe(200);
+    await page.waitForURL("**/admin/products");
     const replaced = await readMarket(page, true);
     const secondUrl = replaced.products.find((item: { id: string }) => item.id === product.id).image;
     console.log(`IMAGE_REPLACEMENT_URL old=${firstUrl} new=${secondUrl}`);
@@ -83,6 +111,7 @@ test("JPEG validation, WebP optimization, R2 retrieval, replacement, fallback an
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Remove image" }).click();
     await page.getByRole("button", { name: "Save flower" }).click();
+    await page.waitForURL("**/admin/products");
     const removed = await readMarket(page, true);
     expect(removed.products.find((item: { id: string }) => item.id === product.id).image).toBe("/product-placeholder.svg");
     const storefront = await page.request.get(origin + "/product-placeholder.svg");

@@ -41,6 +41,8 @@ async function read() {
     .prepare("SELECT * FROM catalog WHERE id=1")
     .first<{ body: string; revision: number }>();
   if (!row) {
+    // An unprovisioned deployment must never create a sellable sample catalogue.
+    if (import.meta.env?.PROD) throw Error("Catalogue unavailable");
     await sql
       .prepare("INSERT OR IGNORE INTO catalog VALUES(1,0,?)")
       .bind(JSON.stringify(seed))
@@ -81,6 +83,7 @@ async function read() {
     }),
   };
   if (
+    !import.meta.env?.PROD &&
     isDemo() &&
     !m.updated &&
     m.products.length === 4 &&
@@ -240,6 +243,13 @@ async function options(m: Market) {
   );
 }
 export async function GET(req: Request) {
+  try {
+    return await marketResponse(req);
+  } catch {
+    return fail("Catalogue temporarily unavailable. Please retry.", 503);
+  }
+}
+async function marketResponse(req: Request) {
   const who = await role();
   const params = new URL(req.url).searchParams;
   try { await activateDuePrices(db(), Date.now()); } catch { return fail("Scheduled prices could not be reconciled. Try again shortly.", 503); }
@@ -507,7 +517,7 @@ export async function GET(req: Request) {
         .bind(Number(isDemo()))
         .all<{ item: string; sold: number }>();
   const publicSettings = { ...m.settings };
-  if (!who) {
+  if (!desk || !who) {
     delete publicSettings.contact;
     delete publicSettings.whatsapp;
     delete publicSettings.instagram;
@@ -519,7 +529,8 @@ export async function GET(req: Request) {
     calendar: desk && view ? [] : await options(m),
     revision,
     profile,
-    refreshed,
+    // A changing server clock would invalidate every unchanged storefront poll.
+    refreshed: desk ? refreshed : undefined,
     role: who,
     demo: isDemo(),
     orders,
@@ -1072,6 +1083,12 @@ export async function POST(req: Request) {
       note = "Updated public business information";
     } else if (action === "settings" && ["Owner", "Manager"].includes(who)) {
       const config = settings.parse(input.settings);
+      // Older forms omit businessInfo. Never reset it through a settings default.
+      if (!Object.hasOwn(input.settings as object, "businessInfo"))
+        config.businessInfo = m.settings.businessInfo;
+      if (who !== "Owner" &&
+          JSON.stringify(config.businessInfo) !== JSON.stringify(m.settings.businessInfo))
+        return fail("Owner only", 403);
       if (
         who !== "Owner" &&
         ["contact", "instagram", "whatsapp", "announcement"].some(

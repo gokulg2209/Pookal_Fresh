@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 const business = await import("../lib/business.ts");
 
-test("confirmed business defaults leave unconfirmed email and working days blank", () => {
+test("confirmed business defaults show seven days and leave unconfirmed email blank", () => {
   assert.equal(business.defaultBusinessInformation.displayName, "Pookal");
   assert.equal(business.defaultBusinessInformation.primaryPhone, "919712564759");
   assert.deepEqual(business.defaultBusinessInformation.additionalPhones, [
@@ -12,7 +12,9 @@ test("confirmed business defaults leave unconfirmed email and working days blank
     "919344896687",
   ]);
   assert.equal(business.defaultBusinessInformation.email, "");
-  assert.deepEqual(business.defaultBusinessInformation.workingDays, []);
+  assert.deepEqual(business.defaultBusinessInformation.workingDays, [1, 2, 3, 4, 5, 6, 0]);
+  assert.equal(business.defaultBusinessInformation.openingTime, '08:00');
+  assert.equal(business.defaultBusinessInformation.closingTime, '20:00');
   assert.equal(
     business.defaultBusinessInformation.mapsUrl,
     "https://maps.app.goo.gl/5kGPu7Hay1L14JEP6",

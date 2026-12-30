@@ -1,4 +1,5 @@
 "use client";
+import { availablePurchaseMaximum } from "@/lib/product";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useStore, Crumb, Pin, query, put, get } from "./Store";
@@ -373,11 +374,7 @@ function Basket({ checkout = false }: { checkout?: boolean }) {
                           set={(v) => change(id, v)}
                           min={p.min}
                           label={p.name}
-                          max={Math.min(
-                            p.max,
-                            p.stock,
-                            s.limit - weight + items[id],
-                          )}
+                          max={availablePurchaseMaximum(p, weight - items[id], s.limit)}
                         />
                       )}
                     </div>
