@@ -326,7 +326,8 @@ async function marketResponse(req: Request) {
     }
   const { m, revision } = await read();
 
-  if (ordersPaused(req)) {
+  if (m.catalogueDemo) m.settings.cod = false;
+  if (m.catalogueDemo || ordersPaused(req)) {
     m.settings.open = false;
   }
 
@@ -657,8 +658,8 @@ export async function POST(req: Request) {
       return json({ok:true,changed:changedCount});
     }
       if (
-  ordersPaused(req) &&
-  (action === "checkout" || action === "simulate")
+  (action === "checkout" || action === "simulate") &&
+  (ordersPaused(req) || (action === "simulate" && (await read()).m.catalogueDemo))
 ) {
   return fail("Online ordering is paused.", 403);
 }
@@ -696,6 +697,7 @@ export async function POST(req: Request) {
     }
     const { m, revision } = await read();
     if (action === "checkout") {
+      if (m.catalogueDemo) return fail("Catalogue demonstration only. Ordering is disabled.", 403);
       const {
         cart,
         total,
@@ -938,6 +940,8 @@ export async function POST(req: Request) {
       for (const p of items) {
         const i = m.products.findIndex((x) => x.id === p.id),
           old = m.products[i];
+        if (m.catalogueDemo && old?.availability === "preorder" && p.availability !== "preorder")
+          return fail("Keep enquiry-only items on preorder during the demonstration.", 409);
         if (draftId && (draftId !== p.id || !(m.catalogueDrafts || []).some((entry) => entry.id === draftId)))
           return fail("Catalogue draft unavailable. Refresh and try again.", 409);
         if (p.categoryId) {
@@ -1086,6 +1090,8 @@ export async function POST(req: Request) {
       note = "Updated public business information";
     } else if (action === "settings" && ["Owner", "Manager"].includes(who)) {
       const config = settings.parse(input.settings);
+      if (m.catalogueDemo && (config.open || config.cod))
+        return fail("Orders and cash on delivery must stay off during the catalogue demonstration.", 409);
       // Older forms omit businessInfo. Never reset it through a settings default.
       if (!Object.hasOwn(input.settings as object, "businessInfo"))
         config.businessInfo = m.settings.businessInfo;

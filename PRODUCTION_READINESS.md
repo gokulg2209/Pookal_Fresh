@@ -1,5 +1,84 @@
 # Pookal production readiness
 
+## Phase 6B.9.1 public client demonstration
+
+Use this alternative to the hidden 6B.9 workflow only for an explicitly authorized public demonstration. Do not run both. The local source and fixtures were checked. The live Worker, account, database and remote D1 HTTP batch behaviour were not accessed. The following steps require separate approval.
+
+### Operator sequence
+
+1. Record current Worker version, check account and bindings privately following the 6B.6 precautions below, and take a fresh recoverable backup. Confirm migrations through 0007, no pending orders, reservations or pricing schedules, eight original sample records only, orders off, COD off and PAYMENTS still demo. Freeze admin changes. Use the existing protected credentials in the operator shell. Never include them in commands or the repository.
+2. Use a reviewed copy with the new Worker code and all nine `public/catalogue/*.webp` files. Run `npm ci`, `npm run typecheck`, `npm test`, `npm run test:e2e -- catalogue-demo --global-timeout=260000` and `npm run deploy:check`. Check the generated Worker configuration. Ensure no local auth, demo checkout or E2E flags. No schema, payment or trigger change is needed.
+3. Only when release authorization is granted run `npm run deploy` once. Check Access on admin, the three existing domains, a new static image such as `/catalogue/lotus.webp`, and both saved flags. Verify the correct version is serving before publishing. The Worker alone does not provision any products. An older Worker cannot interpret the demonstration flag.
+4. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN privately. Use read-only permissions for the preview. Check pookal-db, ordering paused, codDisabled true, no blockers, IDs f0 through f7, seven category additions, 69 demo products and zero client drafts. Expect 77 product records including eight archived. Resolve unexplained identity, unit or configuration differences before proceeding. The existing tool checks the target database against the configured account and DB binding. Validate transport on a disposable D1 environment before trusting a remote multi-statement write.
+5. Only after explicit approval of public display use temporary D1 write permissions. The example assumes a fresh preview at revision **3**. If it differs, stop, reconcile, preview again and use the newly reviewed number. Never pipe preview output into apply.
+
+```sh
+# Production read-only preview
+npm run db:remote:catalogue -- --demonstration --archive-samples
+
+# Separately approved publication at the reviewed revision only
+npm run db:remote:catalogue -- --demonstration --archive-samples --apply --database pookal-db --revision 3
+
+# Immediately verify before staff make edits
+npm run db:remote:catalogue -- --demonstration --archive-samples --verify
+```
+
+6. Confirm the next revision (4 from 3), one provisioning audit entry, no planned additions on repeat preview and the initial verification message. Inspect /api/market without admin credentials for catalogueDemo true, settings.open and settings.cod false, 69 visible products, zero stock, two preorders, seven categories, no sample IDs and no draft array. Check /shop including Load more, bilingual names, contact links, category pages, search, mobile layout, representative images and /checkout blocked. Never place a test order on production. On timeout or mismatch freeze edits, inspect revision, audit and readback before any retry. Verification intentionally reports subsequent edits as differences.
+
+### How demo data works
+
+`lib/demonstration.mjs` maps stable IDs to a deterministic ₹5 step within each inclusive range. Fragrant Flowers ₹100–600, Samanthi ₹80–250, Roses ₹100–350, Lotus ₹30–150, Leaves ₹20–150, Decorative Flowers ₹80–500 and Decoration Items ₹50–300. These are illustrative values, never market quotations. The tool stores them once in the normal editable price field. No price calculation runs on page load. Catalogue flag catalogueDemo is independent of payment mode. All displayed amounts remain indicative while active. No public unit is inferred. Existing kg controls in admin are for eventual sales only.
+
+The nine local WebP derivatives use the [licensed photo list](catalogue-assets/README.md). All seven categories and eight exact or generic product matches have images. Other items use the branded fallback. Replace or remove images in the admin editors as usual. No initial R2 upload is required. Product visibility, names, amounts, stock and limits remain editable. Do not enter speculative stock. Keep Tonkin Jasmine and Sangu Poo enquiry-only. The original eight samples retain their data and can be restored by an Owner. Restoration can expose samples, so leave them archived during the demo.
+
+The saved mode prevents reinitialization, including after retirement. A repeated preview or apply never resets administrative data. Existing drafts, categories or a partial prior import block initial application instead of silently promoting or replacing them. The normal revision check protects pending edits and the SQL gate checks both switches. No payment code changes are involved.
+
+### Commercial approval and rollback
+
+Use admin to replace illustrative prices and check stock, photos, visibility, units and limits. Review every one of the 69 records including hidden items. Prepare a private UTF-8 JSON array of 69 approvals outside the repository. Each object needs the current stable `id`, exact English `name`, approved integer `price` and `unit` of `kg` for regular items or `enquiry` for preorders. Do not approve by copying generated prices without independent confirmation. If any product needs another unit or is unconfirmed, stay in demonstration mode. Review price history against the start and retirement audit events. Historical demo prices are not evidence of commercial sales.
+
+```sh
+npm run db:remote:catalogue -- --finish-demo ../approved-prices.json
+# Replace REVIEWED_REVISION with the freshly reviewed revision after separate authorization
+npm run db:remote:catalogue -- --finish-demo ../approved-prices.json --apply --database pookal-db --revision REVIEWED_REVISION
+```
+
+Exit compares all approvals with saved products, clears only the active flag with revision, timestamp and audit updates, and never writes prices or enables sales. Confirm catalogueDemo false, both switches still false and the retirement event. Payment readiness and real ordering remain separate release decisions.
+
+If rollback is needed after provisioning, restrict access first. Keep the compatible Worker in place while hiding the demo categories and products. Preserve edits and compare with the pre-write backup offline. Reconcile later changes before any separately authorized data repair. Do not roll back to a Worker that treats indicative amounts as commercial prices while demo data is visible.
+
+## Phase 6B.9 temporary catalogue
+
+Local preparation only. The operator reports that the Worker is now deployed. Use this process instead of the earlier draft-only import for the initial eight-sample catalogue. No Worker change, cron or migration is needed. Live data and REST transaction behaviour have not been checked here.
+
+### Before any write
+
+1. Confirm a current recoverable D1 backup, correct account, Worker `pookal`, DB binding `pookal-db`, migrations through 0007, no outstanding sample reservations or planned sample price changes and a quiet editing window. Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` privately with only the required D1 permissions. Use read access for preview and verification.
+2. The UTF-8 source `data/business-catalogue.mjs` has no per-item unit field. List the stable IDs locally with the command below. Put only confirmed whole-kg IDs in `catalogue-assets/kg-ids.json` as a JSON array of strings. Never infer units from names. The shipped `[]` stages 69 unpriced drafts. Resolve the list **before applying** because reruns never convert or reprice existing records. Keep Tonkin Jasmine and Sangu Poo as enquiry-only preorder drafts. Non-kg sales are unsupported by this release.
+3. Preview after every list or revision change. Require saved open and COD both false, seven missing categories, eight verified samples f0 through f7, no unexpected client records, no blockers and reviewed warnings. For K approved kg IDs expect K hidden temporary products plus 69 − K unpriced drafts and eight archived samples. Counts by category are 16 Fragrant Flowers, 6 Samanthi, 7 Roses, 4 Lotus, 16 Leaves, 17 Decorative Flowers and 3 Decoration Items. Review duplicate candidates separately. Do not merge them.
+4. Run each command separately. Use revision 3 **only if confirmed by a fresh preview**. Otherwise stop and review the new state before substituting its revision. Keep the same approval file through verification.
+
+```sh
+node --input-type=module -e "import {businessProducts as p} from './data/business-catalogue.mjs'; console.table(p.map(({id,name,tamilName,availability})=>({id,name,tamilName,availability})))"
+
+# Read-only production preview
+npm run db:remote:catalogue -- --temporary --archive-samples --kg-file catalogue-assets/kg-ids.json
+
+# Separately approved write only
+npm run db:remote:catalogue -- --temporary --archive-samples --kg-file catalogue-assets/kg-ids.json --apply --database pookal-db --revision 3
+
+# Read-only immediate verification before admin edits
+npm run db:remote:catalogue -- --temporary --archive-samples --kg-file catalogue-assets/kg-ids.json --verify
+```
+
+### Verification and recovery
+
+The update checks row 1, revision, both disabled gates and sample IDs. It appends missing records and archives verified seed products without deleting their stock, IDs or images. The one-time sampleArchiveCompletedAt marker protects later restores. No other business settings change. Expect revision 4 if starting at 3, one provisioning event, a matching readback and zero additions on a repeat preview. Check the admin archive, category and product screens. Public catalogue should be empty on this baseline. Keep orders and COD off. A timeout or audit mismatch requires checking revision, event and contents before any retry. Never repeat a write blindly.
+
+Every new client item starts at zero stock. Approved kg IDs use hidden editable products, ₹100/kg, minimum 1 and stock-based maximum. The description flags the temporary price. This is an editorial warning, not a publication lock. Use the [image pack](catalogue-assets/README.md) through existing admin upload controls. The tool only stages placeholders or missing draft images and never uploads to R2. Replace the temporary description and price, verify photos, stock, unit and thresholds, and obtain explicit approval before any separate publication. Updating products, images and categories through admin requires no deployment. Verification intentionally flags deviations from the initial state after staff edits. Do not use import to undo edits.
+
+For recovery keep sales paused and client categories hidden. Owner restore is available for individual samples and may expose them immediately. Review visibility first. For wider recovery compare the backup offline and reconcile later orders, inventory, image references and edits before a separately authorized revision-checked repair. Never restore the whole database over newer work by default.
+
 ## Phase 6B.6 release checkpoint
 
 **This release covers code only, with ordering and COD disabled.** The operator verified migrations 0000–0007, a production D1 backup and successful test restore, empty R2, catalogue row 1 at revision 3 with `open=false` and `cod=false`, eight samples, no imported client drafts, demo mode and no connected Git repository on the Worker. This is the operator's baseline. The preparation session used local files and disposable fixtures only. Earlier migration and backup notes below are historical. Do not reapply migrations or initialize the catalogue.

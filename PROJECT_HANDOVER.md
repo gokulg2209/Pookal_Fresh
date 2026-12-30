@@ -1,5 +1,21 @@
 # Pookal Project Handover
 
+## Phase 6B.9.1 client demonstration prepared locally
+
+Follow the [operator sequence](PRODUCTION_READINESS.md#phase-6b91-public-client-demonstration) for the public demo instead of the hidden import below. Deploy compatible code and static assets first, then separately authorize the previewed revision and public catalogue write. Never run both modes. The eight-sample baseline must still be intact. No production state was read or changed during preparation.
+
+`lib/demonstration.mjs` supplies nine static photo matches and one-time deterministic indicative amounts. The existing provisioner adds 69 editable bilingual products, seven categories and a catalogueDemo flag, keeps stock at zero, archives the samples once and requires orders and COD off. The API and storefront enforce that lock independently of the payment provider. Two products remain enquiry-only. Product editors can replace images with managed uploads. Remaining photo gaps use the branded fallback. Subsequent provisioning preserves staff edits. Use the documented separate price and unit approval file before retiring demo mode. Sales remain paused afterwards.
+
+Local verification passed with 86 automated tests, TypeScript, two focused Chromium tests, Wrangler deployment dry run and Git whitespace checks. Playwright overlays the demonstration content on isolated market responses. Separate Miniflare and SQLite route tests exercise writes, public filtering, staff edits, checkout rejection and retirement. Ten viewport captures are under `artifacts/screenshots/phase-6b91/{desktop,mobile}/` with a customer contact sheet at `artifacts/screenshots/phase-6b91/review.jpg`. Browser command is `npm run test:e2e -- catalogue-demo --global-timeout=260000`. No migration, cron or payment changes.
+
+## Phase 6B.9 local catalogue preparation
+
+The operator reports a successful deployment. The opt-in temporary mode in `scripts/provision-catalogue.mjs` and `lib/provision-catalogue.mjs` targets the existing revisioned catalogue. Follow the [operator sequence](PRODUCTION_READINESS.md#phase-6b9-temporary-catalogue) before importing anything. Confirm kg IDs before first use. The empty approval file keeps all 69 records unpriced. All seven new categories and all new client records stay hidden. The optional eight-sample archive is reversible. Both order acceptance and COD must already be disabled.
+
+Nine licensed JPEGs with seven category and eight candidate product matches are in [catalogue-assets](catalogue-assets/README.md). Use existing admin upload and editing after verification. No live catalogue read, write, R2 upload, deployment, payment change or migration occurred here.
+
+Local checks passed with Node 22.17.0. Typecheck passed and 46 tests passed with zero failures or skips across `tests/provision.test.mjs`, `tests/api.test.mjs`, `tests/catalogue.test.mjs` and `tests/image.test.mjs`. Run the files together because some API fixtures depend on earlier tests. Coverage includes hidden public responses on the release route, guarded archive, no repeat overwrite, settings, images and admin edits. Production compatibility is based on local source and fixtures only.
+
 ## Phase 6B.6 pre-deployment checkpoint
 
 The operator verified production migrations 0000–0007, a tested D1 backup and restore, empty R2, revision 3 with orders and COD off, eight sample products, no imported client drafts, demo payment mode and no Worker Git connection. This supersedes earlier pending migration notes. The release preparation itself was local only.

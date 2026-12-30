@@ -22,9 +22,9 @@ export default function Home() {
         <img className="hero-photography" src="/hero.webp" alt="" fetchPriority="high" loading="eager" />
         <div className="hero-copy">
           <span className="hero-kicker">Pookal flower market</span>
-          <h1>Fresh flowers.<br /><em>Wholesale prices.</em></h1>
+          <h1>Fresh flowers.<br /><em>{d.catalogueDemo ? "Explore the range." : "Wholesale prices."}</em></h1>
           <p>Freshly sourced flowers for your daily needs.</p>
-          <a className="sun" href="/shop">Shop now <ArrowRight size={17} /></a>
+          <a className="sun" href="/shop">{d.catalogueDemo ? "View catalogue" : "Shop now"} <ArrowRight size={17} /></a>
         </div>
       </section>
 
@@ -33,7 +33,7 @@ export default function Home() {
         <CategoryList />
       </section>}
 
-      <ProductSection title="Today’s fresh flowers" list={fresh} action="Browse all" />
+      <ProductSection title={d.catalogueDemo ? "Featured flowers" : "Today’s fresh flowers"} list={fresh} action="Browse all" />
       <ProductSection title="Popular flowers" list={popular} href="/shop?sort=Popularity" action="View all" />
 
       {d.products.length > 0 && <a className="browse-all-panel" href="/shop">

@@ -7,8 +7,22 @@ export function parseOptions(args) {
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
     apply: { type: "boolean" }, database: { type: "string" },
     revision: { type: "string" }, settings: { type: "string" },
+    temporary: { type: "boolean" }, "archive-samples": { type: "boolean" },
+    "kg-file": { type: "string" }, verify: { type: "boolean" },
+    demonstration: { type: "boolean" }, "finish-demo": { type: "string" },
   } });
   requireSafe(tokens.length === Object.keys(values).length, "Repeated options are not accepted.");
+  requireSafe(!values.temporary || values.settings === undefined, "Temporary preparation needs an existing row.");
+  requireSafe(!values.demonstration || (!values.temporary && values.settings === undefined &&
+    values["kg-file"] === undefined && values["archive-samples"] && values["finish-demo"] === undefined),
+    "Use --demonstration with --archive-samples and no other mode.");
+  requireSafe(values["finish-demo"] === undefined || (values["finish-demo"] && !values.temporary &&
+    !values.verify && !values["archive-samples"] && values.settings === undefined),
+    "Use --finish-demo with a reviewed approvals file only.");
+  requireSafe(values.temporary || values.demonstration ||
+    !(values["archive-samples"] || values["kg-file"] !== undefined || values.verify),
+    "Choose the preparation mode before specifying its options.");
+  requireSafe(!values.verify || !values.apply, "Verification is read-only.");
   if (values.apply) {
     requireSafe(values.database === target && /^(absent|0|[1-9]\d*)$/.test(values.revision ?? ""),
       "Apply requires --database pookal-db and --revision followed by the reviewed revision or absent.");
@@ -52,6 +66,9 @@ export async function connect(config, env, request = fetch) {
 
 async function main() {
   const options = parseOptions(process.argv.slice(2));
+  if (options["finish-demo"]) options.approvals = JSON.parse(readFileSync(options["finish-demo"], "utf8"));
+  if (options["kg-file"] !== undefined)
+    options.kgIds = JSON.parse(readFileSync(options["kg-file"], "utf8"));
   if (options.settings !== undefined) {
     options.initialSettings = JSON.parse(readFileSync(options.settings, "utf8"));
   }

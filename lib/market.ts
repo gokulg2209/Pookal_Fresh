@@ -7,7 +7,7 @@ const amount = z.number().int().min(0).max(100000);
 const photo = z
   .string()
   .regex(
-    /^\/(flower[0-7]\.webp|product-placeholder\.svg|api\/image\?id=[a-f0-9-]{36})$/,
+    /^\/(flower[0-7]\.webp|catalogue\/(jasmine|crossandra|lotus|tulsi|gerbera|rose|amaranth|cockscomb|samanthi)\.webp|product-placeholder\.svg|api\/image\?id=[a-f0-9-]{36})$/,
   );
 const name = z.string().trim().min(1).max(60);
 export const flower = z
@@ -191,6 +191,7 @@ export type CatalogueDraft = z.infer<typeof catalogueDraft>;
 export type Config = z.infer<typeof settings>;
 export type Cart = Record<string, number>;
 export type Market = {
+  catalogueDemo?: boolean;
   products: Product[];
   settings: Config;
   updated: number;

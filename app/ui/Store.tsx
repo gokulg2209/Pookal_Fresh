@@ -342,10 +342,14 @@ export function Store({ children }: { children: React.ReactNode }) {
           ) : (
             <>
               <Navigation />
-              <main className="wrap content">{children}</main>
+              <main className="wrap content">
+                {d.catalogueDemo && <aside className="catalogue-demo" role="note"><strong>Demonstration catalogue</strong> Indicative prices only. Prices and selling units are subject to confirmation. Ordering is disabled.</aside>}
+                {d.catalogueDemo && ["/cart", "/checkout"].includes(path)
+                  ? <a className="primary" href="/shop">Browse the catalogue</a> : children}
+              </main>
               <Footer />
               { !["/cart","/checkout","/payment"].includes(path) && <MobileBottomNavigation /> }
-              <FloatingCart />
+              {!d.catalogueDemo && <FloatingCart />}
             </>
           )}
           {message && (
@@ -463,9 +467,9 @@ function SearchBar() {
         return <div className={`search-result ${index === active ? "active" : ""}`} key={p.id}>
           <a className="search-result-link" href={productPath(p)}>
             <ProductImage src={p.image} alt="" />
-            <span className="search-result-copy"><strong>{p.name}{p.tamilName && <> <span lang="ta">({p.tamilName})</span></>}</strong><small>{money(p.price)} / kg · {productAvailability(p) === "unavailable" ? "Out of stock" : productAvailability(p) === "low" ? `Low stock · ${p.stock} kg` : `${p.stock} kg available`}</small></span>
+            <span className="search-result-copy"><strong>{p.name}{p.tamilName && <> <span lang="ta">({p.tamilName})</span></>}</strong><small>{d.catalogueDemo ? `${money(p.price)} · Indicative` : <>{money(p.price)} / kg · {productAvailability(p) === "unavailable" ? "Out of stock" : productAvailability(p) === "low" ? `Low stock · ${p.stock} kg` : `${p.stock} kg available`}</>}</small></span>
           </a>
-          {inCart > 0 ? <Stepper n={inCart} min={p.min} max={max} set={(value) => change(p.id, value)} label={p.name} /> : <button type="button" className="search-quick-add" disabled={!available} onMouseDown={(event) => event.preventDefault()} onClick={() => change(p.id, p.min)}>{!d.settings.open ? "Paused" : max < p.min ? "Unavailable" : "Add"}</button>}
+          {d.catalogueDemo ? null : inCart > 0 ? <Stepper n={inCart} min={p.min} max={max} set={(value) => change(p.id, value)} label={p.name} /> : <button type="button" className="search-quick-add" disabled={!available} onMouseDown={(event) => event.preventDefault()} onClick={() => change(p.id, p.min)}>{!d.settings.open ? "Paused" : max < p.min ? "Unavailable" : "Add"}</button>}
         </div>;
       }) : <p>No flowers found. Try a flower or category name.</p> : <>
         <small>Recent searches</small>
@@ -494,7 +498,7 @@ function Navigation() {
     return () => window.removeEventListener("pookal:open-location", open);
   }, []);
   return <>
-    {d.settings.announcement && <div className="store-announcement">{d.settings.announcement}</div>}
+    {!d.catalogueDemo && d.settings.announcement && <div className="store-announcement">{d.settings.announcement}</div>}
     <header className={`store-header ${scrolled ? "is-scrolled" : ""}`}>
       <div className="wrap store-header-inner">
         <div className="desktop-header">
@@ -502,7 +506,7 @@ function Navigation() {
           <DeliverySelector onClick={() => openLocation(true)} />
           <SearchBar />
           <a className={`header-orders ${path.startsWith("/orders") ? "active" : ""}`} href="/orders"><Package size={19} /><span>My orders</span></a>
-          <CartButton />
+          {!d.catalogueDemo && <CartButton />}
         </div>
         <div className="mobile-header-top">
           <DeliverySelector mobile onClick={() => openLocation(true)} />
@@ -586,7 +590,7 @@ function Footer() {
         </div>
       </div>
       <div className="wrap copyright">
-        © {new Date().getFullYear()} {d.settings.businessInfo.displayName}. All rights reserved.{d.demo ? " · Sample catalogue and test checkout" : ""}
+        © {new Date().getFullYear()} {d.settings.businessInfo.displayName}. All rights reserved.{d.catalogueDemo ? " · Demonstration catalogue" : d.demo ? " · Sample catalogue and test checkout" : ""}
       </div>
     </footer>
   );

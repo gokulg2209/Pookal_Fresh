@@ -113,7 +113,8 @@ test("release route preserves paused revision 3, excludes drafts and never seeds
   const fixture = new DatabaseSync(":memory:");
   const previous = env.DB;
   try {
-    for (const name of ["0000_light_bullseye", "0002_activity", "0007_price_schedules"])
+    for (const name of ["0000_light_bullseye", "0002_activity", "0003_inventory_history",
+      "0004_product_images", "0005_image_cleanup_lock", "0006_product_price_history", "0007_price_schedules"])
       fixture.exec(readFileSync("drizzle/" + name + ".sql", "utf8"));
     env.DB = binding(fixture);
     assert.equal(env.LOCAL_DEMO_CHECKOUT, "true");
@@ -150,6 +151,55 @@ test("release route preserves paused revision 3, excludes drafts and never seeds
       assert.equal(publicView.products.length, 4);
       assert.equal("catalogueDrafts" in publicView, false);
     }
+    const { planProvision } = await import("../lib/provision-catalogue.mjs");
+    const { next } = planProvision({ id: 1, ...saved }, undefined, 1234, {
+      temporary: true, "archive-samples": true, kgIds: ["biz-fragrant-flowers-jasmine"],
+    });
+    fixture.prepare("UPDATE catalog SET revision=4,body=? WHERE id=1").run(JSON.stringify(next));
+    for (const suffix of ["", "?desk=1"]) {
+      const view = await (await get(suffix)).json();
+      assert.deepEqual(view.products, []);
+      assert.deepEqual(view.categories, []);
+      assert.equal(view.settings.open, false);
+      assert.equal(view.settings.cod, false);
+      assert.doesNotMatch(JSON.stringify(view), /catalogueDrafts|biz-fragrant-flowers|TEMPORARY/);
+    }
+    const demo = planProvision({ id: 1, ...saved }, undefined, 1234, {
+      demonstration: true, "archive-samples": true,
+    }).next;
+    fixture.prepare("UPDATE catalog SET revision=5,body=? WHERE id=1").run(JSON.stringify(demo));
+    const publicDemo = await (await get()).json();
+    assert.equal(publicDemo.catalogueDemo, true);
+    assert.equal(publicDemo.products.length, 69);
+    assert.equal(publicDemo.categories.length, 7);
+    assert.equal(publicDemo.products.filter(p => p.availability === "preorder").length, 2);
+    assert.ok(publicDemo.products.every(p => p.stock === 0 && p.id.startsWith("biz-")));
+    assert.equal(publicDemo.settings.open, false);
+    assert.equal(publicDemo.settings.cod, false);
+    // Even the normally permitted local checkout path must reject the preview.
+    for (const action of ["checkout", "simulate"]) {
+      assert.equal((await send({ action })).status, 403);
+    }
+    const actor = globalThis.actor;
+    try {
+      globalThis.actor = { email: env.OWNER_EMAIL };
+      for (const change of [{ open: true }, { cod: true }]) {
+        assert.equal((await send({ action: "settings", settings: { ...demo.settings, ...change }, revision: 5 })).status, 409);
+      }
+      const enquiry = publicDemo.products.find(p => p.availability === "preorder");
+      assert.equal((await send({ action: "product", revision: 5,
+        product: { ...enquiry, availability: "regular" } })).status, 409);
+      assert.equal(fixture.prepare("SELECT revision FROM catalog").get().revision, 5);
+      const product = publicDemo.products.find(p => p.id === "biz-lotus-pink-lotus");
+      const edited = { ...product, name: "Edited lotus", price: 131, stock: 0, min: 2, max: 8,
+        visible: false, image: "/product-placeholder.svg" };
+      assert.equal((await send({ action: "product", revision: 5, product: edited })).status, 200);
+      const after = JSON.parse(fixture.prepare("SELECT body FROM catalog").get().body);
+      assert.equal(after.catalogueDemo, true);
+      const changed = after.products.find(p => p.id === edited.id);
+      for (const prop of Object.keys(edited)) assert.equal(changed[prop], edited[prop]);
+      assert.equal((await (await get()).json()).products.length, 68);
+    } finally { globalThis.actor = actor; }
   } finally {
     env.DB = previous;
     fixture.close();

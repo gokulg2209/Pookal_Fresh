@@ -379,7 +379,7 @@ export function AdminShell({
             </small>
           </div>
         </header>
-        <div className="desk-body">{children}</div>
+        <div className="desk-body">{d.catalogueDemo && <p className="box" role="note"><strong>Demonstration catalogue</strong> · Prices are indicative. Kilogram controls are for future sales. Verify units before approval. Orders and COD are locked.</p>}{children}</div>
       </main>
       <nav aria-label="Mobile staff navigation" className="desk-tabs">
         {["dashboard", "orders", "inventory", "products"]
