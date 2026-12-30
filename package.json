@@ -24,6 +24,7 @@
     "db:local:seed:tamil": "wrangler d1 execute DB --local --config wrangler.jsonc --file db/local-tamil-names.sql",
     "db:local:seed:catalogue": "node scripts/import-catalogue.mjs",
     "db:remote:list": "wrangler d1 migrations list DB --remote --config wrangler.jsonc",
+    "db:remote:catalogue": "node --experimental-strip-types scripts/provision-catalogue.mjs",
     "db:remote:migrate": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc",
     "db:remote:tables": "wrangler d1 execute DB --remote --config wrangler.jsonc --command=\"SELECT name FROM sqlite_master WHERE type='table';\"",
     "deploy:check": "npm run build && wrangler deploy --dry-run",

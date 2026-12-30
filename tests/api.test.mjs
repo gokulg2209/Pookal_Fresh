@@ -52,6 +52,13 @@ function binding(sqlite) {
 }
 globalThis.testDB = binding(sqlite);
 registerHooks({
+  load(url, context, next) {
+    const loaded = next(url, context);
+    if (!url.endsWith("/app/api/market/route.ts")) return loaded;
+    // Only the ordinary test module simulates Vite dev. The release test below
+    // loads a separate instance without a development flag.
+    return { ...loaded, source: "import.meta.env = {DEV:true};\n" + loaded.source };
+  },
   resolve(specifier, context, next) {
     if (specifier === "cloudflare:workers")
       return next(
@@ -99,6 +106,56 @@ const body = {
   total: 300,
   revision: 0,
 };
+test("release route preserves paused revision 3, excludes drafts and never seeds or allows local demo opt-in", async () => {
+  const { env } = await import("cloudflare:workers");
+  const { seed } = await import("../lib/market.ts");
+  const route = await import("../app/api/market/route.ts?release");
+  const fixture = new DatabaseSync(":memory:");
+  const previous = env.DB;
+  try {
+    for (const name of ["0000_light_bullseye", "0002_activity", "0007_price_schedules"])
+      fixture.exec(readFileSync("drizzle/" + name + ".sql", "utf8"));
+    env.DB = binding(fixture);
+    assert.equal(env.LOCAL_DEMO_CHECKOUT, "true");
+    const get = (suffix = "") => route.GET(new Request(origin + "/api/market" + suffix));
+    assert.equal((await get()).status, 503);
+    assert.equal(fixture.prepare("SELECT count(*) AS n FROM catalog").get().n, 0);
+    const settings = { ...seed.settings, open: false, cod: false };
+    delete settings.businessInfo;
+    delete settings.minEnabled;
+    const market = { updated: 0, settings, products: seed.products };
+    const raw = JSON.stringify(market);
+    fixture.prepare("INSERT INTO catalog VALUES(1,3,?)").run(raw);
+    const response = await get();
+    assert.equal(response.status, 200);
+    const view = await response.json();
+    assert.equal(view.settings.open, false);
+    assert.equal(view.settings.cod, false);
+    assert.equal(view.products.length, 8);
+    assert.equal(view.demo, true);
+    for (const action of ["checkout", "simulate"]) {
+      const result = await route.POST(new Request(origin + "/api/market", {
+        method: "POST", headers: { origin, "Content-Type": "application/json" },
+        body: JSON.stringify({ action, method: "COD" }),
+      }));
+      assert.equal(result.status, 403);
+    }
+    const saved = fixture.prepare("SELECT revision,body FROM catalog WHERE id=1").get();
+    assert.equal(saved.revision, 3);
+    assert.equal(saved.body, raw);
+    const legacy = { ...market, products: seed.products.slice(0, 4), catalogueDrafts: [{ id: "private-fixture" }] };
+    fixture.prepare("UPDATE catalog SET body=? WHERE id=1").run(JSON.stringify(legacy));
+    for (const suffix of ["", "?desk=1"]) {
+      const publicView = await (await get(suffix)).json();
+      assert.equal(publicView.products.length, 4);
+      assert.equal("catalogueDrafts" in publicView, false);
+    }
+  } finally {
+    env.DB = previous;
+    fixture.close();
+  }
+});
+
 test("role checks, stale writes, retries, payment and dispatch", async () => {
   globalThis.actor = { email: "aharsha7na@gmail.com" };
   assert.equal((await read()).role, "Owner");
@@ -770,6 +827,46 @@ test("category records are owner and manager managed, ordered, and hidden from p
   assert.equal("catalogueDrafts" in publicDraftCheck, false);
   assert.equal(publicDraftCheck.products.some((item) => item.id === businessProducts[0].id), false);
   assert.equal((await read()).catalogueDrafts.some((item) => item.id === businessProducts[0].id), true);
+});
+
+test("unchecked ordering and COD persist in raw storage and reload without exposing drafts", async () => {
+  const { seed } = await import("../lib/market.ts");
+  const previousActor = globalThis.actor;
+  const owner = sqlite.prepare("SELECT email FROM staff WHERE role='Owner' LIMIT 1").get();
+  const snapshot = () => sqlite.prepare("SELECT revision, body FROM catalog WHERE id=1").get();
+  const previous = snapshot();
+  const market = {
+    ...seed, settings: { ...seed.settings, open: true, cod: true, deliveryEnabled: false },
+    catalogueDrafts: [{ id: "hidden-fixture", name: "Fixture", category: "Fixture", categoryId: "fixture", status: "draft" }],
+  };
+  try {
+    globalThis.actor = owner;
+    sqlite.prepare("UPDATE catalog SET revision=2,body=? WHERE id=1").run(JSON.stringify(market));
+    const before = await read();
+    assert.equal(before.settings.open, true);
+    assert.equal(before.settings.cod, true);
+    const request = { action: "settings", revision: before.revision, settings: { ...before.settings, open: false, cod: false } };
+    assert.equal((await send(request)).status, 200);
+    const saved = snapshot();
+    assert.equal(saved.revision, 3);
+    const stored = JSON.parse(saved.body);
+    assert.deepEqual(stored.settings, request.settings);
+    assert.deepEqual(stored.catalogueDrafts, market.catalogueDrafts);
+    const reloaded = await read();
+    assert.equal(reloaded.settings.open, false);
+    assert.equal(reloaded.settings.cod, false);
+    assert.deepEqual(reloaded.catalogueDrafts, market.catalogueDrafts);
+    assert.equal((await send({ ...request, settings: before.settings })).status, 409);
+    assert.deepEqual(snapshot(), saved);
+    globalThis.actor = null;
+    const publicView = await GET(new Request(origin + "/")).then(r => r.json());
+    assert.equal(publicView.settings.open, false);
+    assert.equal(publicView.settings.cod, false);
+    assert.equal("catalogueDrafts" in publicView, false);
+  } finally {
+    sqlite.prepare("UPDATE catalog SET revision=?,body=? WHERE id=1").run(previous.revision, previous.body);
+    globalThis.actor = previousActor;
+  }
 });
 
 test("manual pricing creates no schedule and checkout reserves stock-based quantities only once", async () => {

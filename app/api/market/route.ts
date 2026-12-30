@@ -35,6 +35,8 @@ const json = (body: unknown, status = 200) =>
     headers: { "Cache-Control": "private, no-store" },
   });
 const fail = (error: string, status = 400) => json({ error }, status);
+// Fail closed even if a local opt-in variable is retained on a deployed Worker.
+const developmentBuild = import.meta.env?.DEV === true;
 async function read() {
   const sql = db();
   let row = await sql
@@ -42,7 +44,7 @@ async function read() {
     .first<{ body: string; revision: number }>();
   if (!row) {
     // An unprovisioned deployment must never create a sellable sample catalogue.
-    if (import.meta.env?.PROD) throw Error("Catalogue unavailable");
+    if (!developmentBuild) throw Error("Catalogue unavailable");
     await sql
       .prepare("INSERT OR IGNORE INTO catalog VALUES(1,0,?)")
       .bind(JSON.stringify(seed))
@@ -83,7 +85,7 @@ async function read() {
     }),
   };
   if (
-    !import.meta.env?.PROD &&
+    developmentBuild &&
     isDemo() &&
     !m.updated &&
     m.products.length === 4 &&
@@ -140,6 +142,7 @@ function receipt(o: Order) {
 function ordersPaused(req: Request) {
   const localHost = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
   const explicitlyAllowedLocalDemo =
+    developmentBuild &&
     env.LOCAL_DEMO_CHECKOUT === "true" &&
     localHost.has(new URL(req.url).hostname.toLowerCase()) &&
     isDemo();

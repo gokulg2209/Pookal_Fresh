@@ -61,6 +61,9 @@ registerHooks({
 });
 const imageRoute = await import("../app/api/image/route.ts");
 const marketRoute = await import("../app/api/market/route.ts");
+// A non-development route never initializes a missing catalogue.
+const { seed } = await import("../lib/market.ts");
+sqlite.prepare("INSERT INTO catalog(id,revision,body) VALUES(1,0,?)").run(JSON.stringify(seed));
 const origin = "http://localhost";
 const fixture = new Uint8Array(readFileSync("public/flower0.webp"));
 function extendedWebp(canvasWidth) {

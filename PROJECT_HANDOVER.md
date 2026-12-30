@@ -1,6 +1,24 @@
 # Pookal Project Handover
 
-Updated after the Phase 6A local review. Production migration state remains unverified. See [Production readiness](PRODUCTION_READINESS.md) for release gates, backup and rollback.
+## Phase 6B.6 pre-deployment checkpoint
+
+The operator verified production migrations 0000–0007, a tested D1 backup and restore, empty R2, revision 3 with orders and COD off, eight sample products, no imported client drafts, demo payment mode and no Worker Git connection. This supersedes earlier pending migration notes. The release preparation itself was local only.
+
+The reviewed release includes the separate Phase 6B.5 operator tool, the cart settings persistence tests and a stricter development-only guard for demo checkout and sample initialization. The compiled production route does not initialize or expand the sample catalogue. Existing visible samples will remain. The settings fixture preserved both false flags and revision 3. No payment adapter or Access authentication changes.
+
+Wrangler retains dashboard-only variables. Compare all five explicitly declared variables and the actual Access and resource configuration privately before deploying. Follow [the release checklist and rollback procedure](PRODUCTION_READINESS.md#phase-6b6-release-checkpoint). Capture the prior Worker version ID, confirm the approved account and verify the backup. Only after separate approval, run `npm run deploy` from the clean checkpoint. Do not run migrations or imports with this release. Verify demo restrictions, draft privacy, saved settings, public routes and Access before any later provisioning. A legacy rollback becomes unsafe once drafts exist.
+
+Typecheck, 81 automated tests, two targeted browser tests, Wrangler dry run and whitespace checks passed. No production access, deployment, Git push, remote configuration or provisioning occurred.
+
+## Phase 6B.5 operator handover
+
+`scripts/provision-catalogue.mjs` checks the configured Worker and D1 identity using private process variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Verify the account, database UUID, migration ledger and current backup separately. `lib/provision-catalogue.mjs` uses the existing stable UTF-8 source and additive merge plan. The existing local importer remains local-only.
+
+For a separately authorized operator, review with `npm run db:remote:catalogue`. Expect a sanitized revision, ordering state, counts, additions, sample IDs, duplicate candidates, conflicts and blockers. Empty product and draft lists with no existing categories should yield seven categories, zero products and 69 drafts. Existing samples and edits remain untouched. Never publish, archive or merge records as part of this operation.
+
+With ordering saved off and writes frozen, replace `REVIEWED_REVISION` with the reviewed number in `npm run db:remote:catalogue -- --apply --database pookal-db --revision REVIEWED_REVISION`. If row 1 is absent, follow the separate approved settings procedure in the runbook. Review with `npm run db:remote:catalogue -- --settings "${SETTINGS_FILE:?}"` and only after approval use `npm run db:remote:catalogue -- --apply --database pookal-db --revision absent --settings "${SETTINGS_FILE:?}"`. Run the plain dry run again and expect zero additions.
+
+On uncertain results, stop and inspect the revision and audit before retrying. Keep ordering off, compare the verified backup in isolation, reconcile any later changes and obtain approval for a guarded, audited catalogue-only recovery. No automatic rollback. Typecheck and 79 tests passed locally including seven new tests. The live REST transport remains unverified.
 
 ## Project overview
 
@@ -196,12 +214,12 @@ Named captures include homepage, shop, fragrant flower category, product details
 - The eight sample products are local development examples, not the client business catalogue.
 - HEIC/HEIF processing depends on browser decoding support; unsupported devices receive a conversion hint and should select JPEG/PNG/WebP.
 - Chromium viewport coverage does not validate physical devices, browser-specific camera/gallery behavior, or production CDN/cache behavior.
-- Production migration state, production staff setup, production R2 lifecycle readiness, and production catalogue content require later approved review.
+- Production staff setup, R2 lifecycle readiness and catalogue content still require approved review.
 - No performance/load test against real production traffic was run. Do not perform production tests as part of local continuation.
 
 ## Pending phases
 
-- **Phase 4E production follow-up:** Migrations 0006/0007 and scheduled pricing trigger have not been reviewed or configured in production; this needs separate authorization and a production readiness plan.
+- **Phase 4E production follow-up:** Scheduled pricing trigger configuration still requires separate authorization.
 - **Phase 4F (proposed):** Excel/CSV inventory management.
 - **Phase 5:** Production readiness and security review.
 - Future production migration and deployment require separate approval. Phase 6A was a local review only.

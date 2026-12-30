@@ -1,4 +1,25 @@
-# Phase 6A production readiness
+# Pookal production readiness
+
+## Phase 6B.6 release checkpoint
+
+**This release covers code only, with ordering and COD disabled.** The operator verified migrations 0000–0007, a production D1 backup and successful test restore, empty R2, catalogue row 1 at revision 3 with `open=false` and `cod=false`, eight samples, no imported client drafts, demo mode and no connected Git repository on the Worker. This is the operator's baseline. The preparation session used local files and disposable fixtures only. Earlier migration and backup notes below are historical. Do not reapply migrations or initialize the catalogue.
+
+Local validation used a synthetic revision-3 fixture with the older settings shape. Reading it preserved the exact stored body and revision. The release route rejected checkout and simulation even with the loopback flag supplied. It excluded draft data from storefront and unauthenticated desk requests, returned 503 without inserting a missing row, and left a four-product catalogue unexpanded. Deployment does not run any provisioning script. Existing visible sample products remain visible. A private release or explicit approval of sample visibility is required before public traffic. Real sales remain blocked.
+
+### Before a separately approved deployment
+
+1. Record the current **Worker version ID** (distinct from a Git commit or deployment ID), account, route and binding inventory, Access policy, secret versions, variable names and previous values securely. Confirm the tested backup covers the paused state and check for intervening changes. Freeze staff edits. Review overdue scheduled prices and expiring orders before traffic. Normal market requests can activate due prices or reconcile holds even with ordering off.
+2. Confirm Worker `pookal`, the actual database UUID for `DB` → `pookal-db`, private `BUCKET` → `pookal-images`, and all three custom domains. Check DNS and TLS, alternate routes, and Access coverage for the entire admin hostname including APIs. Keep workers.dev and preview URLs disabled. No cron is declared. Stop if remote routes, bindings or triggers differ from the approved configuration.
+3. Wrangler now uses `keep_vars: true` to retain dashboard-only variables. **Explicit configuration can still replace same-name bindings.** Privately compare `OWNER_EMAIL`, `ACCESS_ISSUER`, `ACCESS_AUD`, `PAYMENTS` and `IMAGE_CLEANUP_GRACE_DAYS` including their binding types. Stop on a mismatch or a secret/plaintext collision. Keep payments in demo mode. Verify stored secrets independently. No Access policy is managed by this repository. Do not supply local authentication, checkout or E2E flags to the release. Check for environment overrides, including a development NODE_ENV or unexpected Cloudflare environment.
+4. From a clean copy of the approved checkpoint, use the locked dependencies and the approved Cloudflare account. Review the generated configuration privately after `npm run deploy:check`. The exact real deployment command is `npm run deploy` (Windows PowerShell can use `npm.cmd run deploy`). It rebuilds and invokes Wrangler. Do not combine with migrations, provisioning, publishing, payment work or trigger configuration.
+
+### Verification and rollback
+
+After authorization and deployment, verify apex, www redirect and protected admin redirect. Check anonymous denial, authorized staff access, public draft exclusion, image fallback, demo indicator, disabled checkout and COD, and the two saved flags on a fresh read. Verify revision 3 and eight samples unless an independently audited change explains a difference. Stop on any unexplained change. Keep imports on hold until this release passes and the provisioning transport has been verified separately.
+
+On access, binding, ordering, privacy or service regressions, restrict traffic and keep edits frozen. Preserve evidence. If no draft or schema-incompatible data has since been introduced, restore the recorded compatible version through Workers deployment history or use `npx --no-install wrangler rollback PREVIOUS_WORKER_VERSION_ID --name pookal --config wrangler.jsonc` after confirming the account and version. Recheck routes, Access, secrets, variables and bindings separately. A Worker rollback does not restore D1 or R2. Never roll back to the draft-exposing legacy build after provisioning. Use a draft-safe build or restrict traffic until a forward fix is ready. For unexpected data changes use the isolated restore and reconciliation procedure below.
+
+Local checks passed typecheck, 81 automated tests, two focused Chromium cases (cart settings persistence and local guest checkout), Wrangler dry run and whitespace checks. The generated Worker config matched the local domains, bindings, compatibility settings and variables, with no cron or local flags. The compiled local identity check received false. Catalogue seed insertion and the local demo opt-in were absent from the release bundle. The dry run measured 1,151.66 KiB and 318.00 KiB gzip. No production request, deployment, catalogue operation, migration, trigger, dependency or payment change was performed.
 
 ## Release decision
 
@@ -112,15 +133,61 @@ The profile name is an operator setup example. For an individual known object, t
 
 1. After backup verification, use `npm run db:remote:list` and review the ledger and schema. The script expands to `wrangler d1 migrations list DB --remote --config wrangler.jsonc`.
 2. Only after approval of the exact pending set, use `npm run db:remote:migrate` once. It expands to `wrangler d1 migrations apply DB --remote --config wrangler.jsonc`. Repeat the list check and inspect schema drift. Migrations 0000–0007 create no initial business catalogue row.
-3. Stop for catalogue provisioning and Access verification. After release approval, `npm run deploy` runs `npm run build && wrangler deploy`. This is a real deployment. The separate dry run is `npm run deploy:check`. Neither provisions catalogue data.
+3. Verify Access and the existing catalogue row. Deploy and verify draft-compatible code before considering provisioning. After release approval, `npm run deploy` runs `npm run build && wrangler deploy`. This is a real deployment. The separate dry run is `npm run deploy:check`. Neither provisions catalogue data.
 
-### Catalogue provisioning gate
+## Phase 6B.5 catalogue provisioning
 
-**No production-safe catalogue import command exists.** The catalogue script explicitly uses local D1 and needs an existing row. Never repurpose local seed SQL, local emulator data or browser fixtures. Production refuses automatic initialization. An in-memory review of the existing planning and merge helpers on an empty product list produced seven categories, 69 drafts, zero products and zero further draft additions on a second pass.
+The operator reports production migrations 0000–0007 applied and a downloaded D1 backup restored and verified locally. Do not repeat migrations as part of this procedure. No live state was accessed during tool preparation. The following commands are for a separately authorized operator.
 
-Prepare and independently review a separate provisioning operation before release. For a new database, validate approved settings with ordering off, delivery disabled and no sample coverage. The current settings schema requires at least one zone, so obtain genuine approved PIN and distance data and approved fee settings before initialization. Use a guarded insert for catalogue id 1 only if absent, with initial revision 0, updated timestamp and empty products. Build the categories and hidden draft list from `data/business-catalogue.mjs` using `planCatalogueImport` and `mergeCatalogueImport`. Category definitions are visible by default. Confirm desired category visibility separately.
+### Before running
 
-For an existing row, plan against the actual snapshot, review duplicates and sample IDs, preserve prior records and apply additions only with a matching revision and exactly one changed row. Stop on conflicts. Verify stable IDs, category links, private draft visibility, absence of sample listings and no generated commercial values. Require a second dry plan with no additions. Publication remains a separate staff decision.
+**Phase 6B.5.1 compatibility hold.** Do not provision drafts while a legacy Worker serves the catalogue. In the local `1183e80` snapshot, a settings save retained the top-level draft array but stripped newer settings. Its public market response included that draft array. Confirm the active Worker version and verify draft exclusion, category visibility and settings preservation in a private rehearsal before importing. The live build was not inspected.
+
+Both the historical and current cart forms explicitly submit unchecked ordering and COD as false. In local tests an authorized revision-2 save produced revision 3 and retained both false values. A stale revision returned 409. Demo restrictions can mask the effective open flag on reads. Require a confirmed settings write, matching audit and fresh stored flags before relying on a pause. If the saved values are still true, stop and investigate the save response and any later settings writes. Do not bypass the provisioning guard.
+
+1. Use the reviewed checkout, Node 22.13+ and installed dependencies. Confirm the intended Cloudflare account, Worker `pookal`, binding `DB`, database `pookal-db` and its UUID against the approved deployment record. Confirm the schema and migration ledger including `events`. Keep a current restorable backup with the pre-write catalogue body, revision and audit evidence in private storage.
+2. Supply `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` privately as process environment variables. Use least-privilege D1 read access for review and D1 edit access only for approved application. The script uses the account-scoped Cloudflare D1 REST API, checks the configured database name and UUID against metadata and never loads private env files. Never paste credentials into commands, Git or reports.
+3. Freeze competing admin edits, order writes and scheduled activation during application. Saved `settings.open` must be false. Demo restrictions, time windows and temporary delivery pauses alone do not qualify. If open, stop and obtain authorization to pause it separately, then repeat review. Never use `db/local-seed.sql`, an emulator export or the local importer on production.
+
+### Existing row 1
+
+Read-only review, including when the products list is empty:
+
+```bash
+npm run db:remote:catalogue
+```
+
+Inspect the sanitized report for database, revision, ordering, existing and expected counts, additions, sample matches, duplicate candidates, conflicts and blockers. Record numbers are one-based across products followed by drafts. Duplicate candidates use trade-name similarity, can be false positives and are never merged. Review conflicts separately. Blockers prevent writing. Invalid JSON, schema violations, ambiguous IDs and unexpected rows stop the tool. If ordering or any record changes, repeat review.
+
+Only after approval, replace `REVIEWED_REVISION` below with the exact numeric revision from that dry run. Do not automate selection of the latest revision.
+
+```bash
+npm run db:remote:catalogue -- --apply --database pookal-db --revision REVIEWED_REVISION
+npm run db:remote:catalogue
+```
+
+### Only if the report says absent
+
+Initialization requires a separate private, approved UTF-8 JSON settings object outside the repository. Use the `settings` schema in `lib/market.ts`, with no catalogue wrapper, credentials, sample values or customer data. Supply approved integer `radius`, `fee`, `min`, `max`, `limit` and at least one real Chennai zone with `pin` and `km`. Supply approved ranges when using distance mode. Set `open`, `deliveryEnabled` and `minEnabled` to false. Leave COD and delivery scheduling disabled. Use confirmed Pookal business defaults. Stop if any required value lacks approval. Set `SETTINGS_FILE` to the private file path in Git Bash. Keep that exact file unchanged between review and approval.
+
+```bash
+npm run db:remote:catalogue -- --settings "${SETTINGS_FILE:?}"
+# Separate authorization required after reviewing the above report
+npm run db:remote:catalogue -- --apply --database pookal-db --revision absent --settings "${SETTINGS_FILE:?}"
+npm run db:remote:catalogue
+```
+
+Initialization inserts only when the table remains empty and starts at revision 0. Existing rows refuse initialization settings. An empty starting catalogue should end with seven categories, zero products and 69 hidden drafts. Fragrant Flowers 16, Samanthi 6, Roses 7, Lotus 4, Leaves 16, Decorative Flowers 17 and Decoration Items 3. Existing client IDs count toward coverage in either products or drafts, so additions can be lower.
+
+### Verification and recovery
+
+The tool appends missing source records only. New categories follow source visibility unless they could expose an existing product, in which case they remain hidden. Existing sample IDs f0–f7 are matched against the sample name or image path. Ambiguous matches are flagged. Samples retain their visibility, stock and history. Review any public samples separately before release. No price, stock, photo, schedule or publication is assigned. Future product completion uses whole kg, a default 1 kg minimum and a stock-based cap. Existing limits, commercial settings and PIN lists remain intact.
+
+The existing-row update checks id 1, the reviewed revision and the saved boolean ordering flag in SQL. It increments the revision once. The write and conditional `events` insert are sent together in one D1 query request. The tool requires one change each and checks the complete saved object, revision and unique audit event. A repeat dry run should show zero additions. A matching no-op apply writes nothing. Verify public draft exclusion and the order pause separately before resuming other work.
+
+On timeout, verification failure or stale revision, stop. Do not retry blindly. Keep writes paused, preserve the current snapshot and inspect the actual revision, catalogue and audit. Restore the verified backup into isolation and compare later changes. If rollback is authorized, restore only the reviewed previous catalogue body with a fresh revision guard, increment the revision and audit the correction. Reconcile later reservations, images and scheduled prices first. For an unexpected initialization keep the site paused and seek a reviewed recovery plan. No automatic deletion, full database rewind or rollback command is provided.
+
+Local validation passed typecheck and 79 automated tests including seven new provisioning tests. Disposable Miniflare D1 exercised batch rollback and concurrency. The REST envelope was mocked. Actual remote permissions, multi-statement behavior and live result metadata remain unverified. Validate that transport on an approved non-production target before relying on live writes. No remote command was executed.
 
 ## Future operator checklist
 
